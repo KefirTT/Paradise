@@ -172,6 +172,11 @@
 			UnarmedAttack(A, TRUE, modifiers)
 		return
 
+	if(istype(W, /obj/item/mech_hand_controller) && istype(loc, /obj/structure/modular_mech))
+		var/obj/item/mech_hand_controller/controller = W
+		controller.operate(src, A, modifiers)
+		return
+
 	if(!loc.allow_click()) // This is going to stop you from telekinesing from inside a closet, but I don't shed many tears for that
 		return
 

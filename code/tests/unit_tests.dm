@@ -28,6 +28,7 @@
 #include "test_leak_fixes.dm"
 #include "test_map_templates.dm"
 #include "test_modsuit.dm"
+#include "../modules/modular_mech/tests.dm"
 #include "test_missing_icons.dm"
 #include "test_orphaned_genturf.dm"
 #include "test_paintings.dm"
@@ -53,6 +54,7 @@
 #include "test_topic_log_masks_key.dm"
 #include "test_touch_records.dm"
 #include "test_turret_last_target.dm"
+#include "test_uid_pin.dm"
 #include "test_washing.dm"
 #endif
 

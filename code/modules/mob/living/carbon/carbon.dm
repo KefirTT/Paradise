@@ -622,11 +622,17 @@
 
 	throw_mode_off()
 
-	if(!target || !isturf(loc) || is_screen_atom(target))
+	var/obj/structure/modular_mech/cabin = loc
+	if(!istype(cabin) || cabin.pilot != src)
+		cabin = null
+	var/obj/item/held_item = get_active_hand()
+	if(cabin && istype(held_item, /obj/item/mech_hand_controller))
+		drop_item_ground(held_item)
+		return TRUE
+	if(!target || (!isturf(loc) && !cabin?.hatch_open) || is_screen_atom(target))
 		return FALSE
 
 	var/atom/movable/thrown_thing
-	var/obj/item/held_item = get_active_hand()
 	// we can't check for if it's a neckgrab throw when totaling up power_throw
 	// since we've already stopped pulling them by then, so get it early
 	var/neckgrab_throw = FALSE
@@ -648,6 +654,9 @@
 
 	if(!thrown_thing)
 		return FALSE
+
+	if(cabin && thrown_thing.loc == cabin)
+		thrown_thing.forceMove(get_turf(cabin))
 
 	var/mob/living/throwing_mob
 	if(isliving(thrown_thing))

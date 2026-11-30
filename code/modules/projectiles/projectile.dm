@@ -401,7 +401,7 @@
 			range = initial(range)
 			return TRUE
 	if(firer && !ignore_source_check)
-		if(bumped_atom == firer || (bumped_atom == firer.loc && ismecha(bumped_atom))) //cannot shoot yourself or your mech
+		if(bumped_atom == firer || (bumped_atom == firer.loc && (ismecha(bumped_atom) || istype(bumped_atom, /obj/structure/modular_mech)))) //cannot shoot yourself or your mech
 			loc = bumped_atom.loc
 			return FALSE
 

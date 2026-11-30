@@ -205,6 +205,7 @@
 #define MECH_FAB_CATEGORY_RETICENCE "Молчун"
 #define MECH_FAB_CATEGORY_PHAZON "Фазон"
 #define MECH_FAB_CATEGORY_MISC "Разное"
+#define MECH_FAB_CATEGORY_MODULAR "Модульные мехи"
 #define MECH_FAB_CATEGORY_ROVER "Странник"
 #define MECH_FAB_CATEGORY_DARK_GYGAX "Тёмный Гигакс"
 #define MECH_FAB_CATEGORY_SYNDICATE "Синдикат"

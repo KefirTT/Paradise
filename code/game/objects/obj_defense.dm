@@ -111,7 +111,10 @@
 		"[DECLENT_RU_CAP(P, NOMINATIVE)] попадает в [declent_ru(ACCUSATIVE)]!")))
 	)
 	if(!QDELETED(src)) //Bullet on_hit effect might have already destroyed this object
-		take_damage(P.damage, P.damage_type, P.flag, 0, turn(P.dir, 180), P.armour_penetration)
+		take_damage(P.damage, P.damage_type, P.flag, 0, projectile_impact_direction(P), P.armour_penetration)
+
+/obj/proc/projectile_impact_direction(obj/projectile/projectile)
+	return turn(projectile.dir, 180)
 
 /obj/blob_act(obj/structure/blob/B)
 	if(!..() || (obj_flags & IGNORE_BLOB_ACT))
