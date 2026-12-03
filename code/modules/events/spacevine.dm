@@ -531,7 +531,7 @@
 		span_danger("[user] has hit [src] with [item]!"),
 		span_danger("You have hit [src] with [item]!"),
 	)
-	var/damage_dealt = item.get_final_force(user)
+	var/damage_dealt = item.get_final_force(user, src)
 	var/obj/item/scythe/scythe = item
 	//so folded telescythes won't get damage boosts / insta-clears (they instead will be treated like non-scythes)
 	if(istype(item, /obj/item/scythe) && scythe.extend)

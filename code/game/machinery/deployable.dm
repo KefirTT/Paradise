@@ -391,7 +391,10 @@
 	if(!protected)
 		return ..()
 	visible_message(span_warning("[DECLENT_RU_CAP(src, NOMINATIVE)] поглощает удар!"))
-	core_shield.take_damage(I.force, I.damtype, MELEE, TRUE)
+	var/damage = I.force
+	if(istype(I.loc, /obj/item/modular_mech_part) && user.active_mech_arm() == I.loc)
+		damage = I.get_final_force(user, core_shield)
+	core_shield.take_damage(damage, I.damtype, MELEE, TRUE)
 
 /obj/structure/dropwall_generator/emp_act(severity)
 	..()

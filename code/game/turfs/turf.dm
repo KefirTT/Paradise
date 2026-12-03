@@ -261,7 +261,7 @@
 	return FALSE
 
 // Enter, but hypothetical.
-/turf/proc/can_enter(atom/movable/mover)
+/turf/proc/can_enter(atom/movable/mover, atom/movable/ignore)
 	var/atom/mover_loc = mover.loc
 	var/border_dir = get_dir(src, mover)
 	var/can_pass_self = CanPass(mover, border_dir)
@@ -270,7 +270,7 @@
 
 	for(var/atom/movable/obstacle as anything in contents)
 		// Multi tile objects and moving out of other objects.
-		if(obstacle == mover || obstacle == mover_loc)
+		if(obstacle == mover || obstacle == mover_loc || obstacle == ignore)
 			continue
 
 		if(!obstacle.CanPass(mover, border_dir))

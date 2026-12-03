@@ -78,7 +78,7 @@
 /obj/machinery/floodlight/attack_hand(mob/user)
 	add_fingerprint(user)
 	if(open && cell)
-		if(user.get_active_hand())
+		if(user.get_interaction_item())
 			to_chat(user, span_warning("Ваши руки заняты!"))
 			return
 		cell.forceMove_turf()

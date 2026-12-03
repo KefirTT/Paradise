@@ -501,8 +501,8 @@ GLOBAL_LIST_EMPTY(turret_icons)
 
 	..()
 
-	if(Proj.damage_type == BRUTE || Proj.damage_type == BURN)
-		take_damage(Proj.damage)
+	if(!QDELETED(src) && (Proj.damage_type == BRUTE || Proj.damage_type == BURN))
+		take_damage(Proj.damage_to_object(src))
 
 /obj/machinery/porta_turret/emp_act(severity)
 	..()

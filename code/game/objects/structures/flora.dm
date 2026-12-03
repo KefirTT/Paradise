@@ -768,6 +768,8 @@
 	var/damage = rand(10, 15)
 	if(istype(item, /obj/item/kitchen/knife/combat) || istype(item, /obj/item/hatchet))
 		damage = rand(20, 25)
+	if(istype(item.loc, /obj/item/modular_mech_part) && user.active_mech_arm() == item.loc)
+		damage = mech_object_damage(damage)
 	take_damage(damage, item.damtype, MELEE, FALSE, get_dir(user, src), item.armour_penetration)
 	if(QDELETED(src))
 		return ATTACK_CHAIN_BLOCKED_ALL

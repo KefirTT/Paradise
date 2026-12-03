@@ -10,6 +10,11 @@
 	id = "mm_industrial_right_arm"
 	build_path = /obj/item/modular_mech_part/industrial_right_arm
 
+/datum/design/modular_mech/armor_plate
+	id = "mm_armor_plate"
+	build_path = /obj/item/mech_small_module/armor
+	materials = list(MAT_METAL = 6000)
+
 /datum/design/modular_mech/pry_left
 	id = "mm_pry_left"
 	build_path = /obj/item/modular_mech_part/pry_left
@@ -153,4 +158,9 @@
 /datum/design/modular_mech/manipulation
 	id = "mm_manipulation"
 	build_path = /obj/item/modular_mech_board/manipulation
+	materials = list(MAT_METAL = 500, MAT_GLASS = 1200)
+
+/datum/design/modular_mech/neural
+	id = "mm_neural"
+	build_path = /obj/item/modular_mech_board/neural
 	materials = list(MAT_METAL = 500, MAT_GLASS = 1200)

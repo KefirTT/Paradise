@@ -83,6 +83,8 @@ SUBSYSTEM_DEF(throwing)
 	var/dy
 	///The movement force provided to a given object in transit. More info on these in move_force.dm
 	var/force = MOVE_FORCE_DEFAULT
+	/// Captured at release so switching controllers in flight does not change impact damage.
+	var/mech_throw = FALSE
 	///How many tiles that need to be moved in order to travel to the target.
 	var/diagonal_error
 	///If a thrown thing has a callback, it can be invoked here within thrownthing.
@@ -223,6 +225,9 @@ SUBSYSTEM_DEF(throwing)
 
 	thrownthing.throwing = null
 
+	if(istype(hit_target, /obj/structure/modular_mech))
+		var/obj/structure/modular_mech/body = hit_target
+		hit_target = body.projectile_target(target_zone, body.direction_from_source(starting_turf))
 	if(hit_target)
 		thrownthing.throw_impact(hit_target, src, speed)
 	else

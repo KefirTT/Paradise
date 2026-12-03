@@ -119,8 +119,12 @@
 	mouse_over_pointer = MOUSE_HAND_POINTER
 
 /atom/movable/screen/drop/Click()
-	if(usr.stat == CONSCIOUS)
-		usr.drop_from_active_hand()
+	if(usr.stat != CONSCIOUS)
+		return
+	var/obj/item/mech_hand_controller/controller = usr.get_active_hand()
+	if(istype(controller))
+		return controller.run_drop_held_item(usr)
+	usr.drop_from_active_hand()
 
 /atom/movable/screen/act_intent
 	name = "intent"

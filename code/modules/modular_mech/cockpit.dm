@@ -1,14 +1,3 @@
-/datum/action/innate/modular_mech_console
-	name = "Пульт меха"
-	button_icon = 'icons/mob/actions/actions_mecha.dmi'
-	button_icon_state = "mech_eject"
-	check_flags = AB_CHECK_CONSCIOUS | AB_CHECK_INCAPACITATED
-
-/datum/action/innate/modular_mech_console/Activate()
-	var/obj/structure/modular_mech/body = owner?.loc
-	if(istype(body) && body.pilot == owner)
-		body.ui_interact(owner)
-
 /obj/structure/modular_mech/mouse_drop_receive(atom/movable/dropped, mob/living/user, params)
 	if(dropped == user && ishuman(user))
 		board_mech(user)
@@ -21,21 +10,30 @@
 /obj/structure/modular_mech/proc/board_mech(mob/living/carbon/human/user)
 	if(!can_board(user) || !do_after(user, 1.5 SECONDS, src) || !can_board(user))
 		return FALSE
+	var/datum/component/field_of_view/previous = user.GetComponent(/datum/component/field_of_view)
+	previous_blind_angle = previous?.blind_angle || 0
+	previous_black_fov = previous?.black_fov_enabled
 	user.forceMove(src)
 	pilot = user
+	playsound(src, 'sound/mecha/modular/powerloader_buckle.ogg', 45, FALSE)
 	pilot.setDir(dir)
 	RegisterSignal(pilot, COMSIG_ATOM_PRE_DIR_CHANGE, PROC_REF(keep_facing))
-	RegisterSignal(pilot, COMSIG_ATOM_UPDATED_ICON, PROC_REF(update_pilot_image))
-	if(!console_action)
-		console_action = new
-	console_action.Grant(pilot)
+	RegisterSignal(pilot, COMSIG_MOB_STATCHANGE, PROC_REF(update_pilot_view))
+	pilot_vis_flags = pilot.vis_flags
+	update_seat_display()
+	if(!visor && accepts_head)
+		visor = new(src)
+		visor.home = src
 	if(!length(controllers))
 		for(var/controller_type in list(/obj/item/mech_hand_controller, /obj/item/mech_hand_controller/right))
 			var/obj/item/mech_hand_controller/controller = new controller_type(src)
 			controller.home = src
 			controllers += controller
 	update_icon(UPDATE_OVERLAYS)
-	ui_interact(pilot)
+	grant_pilot_actions()
+	update_pilot_view()
+	var/datum/component/field_of_view/view = pilot.GetComponent(/datum/component/field_of_view)
+	view?.refresh()
 	return TRUE
 
 /obj/structure/modular_mech/proc/keep_facing(datum/source, old_dir, new_dir)
@@ -43,20 +41,70 @@
 	if(new_dir != dir)
 		return COMPONENT_ATOM_BLOCK_DIR_CHANGE
 
-/obj/structure/modular_mech/proc/update_pilot_image()
-	SIGNAL_HANDLER
-	if(hatch_open)
-		update_icon(UPDATE_OVERLAYS)
+/// Keep the real pilot's mouse identity and animations. Armor in front inherits the chassis identity.
+/atom/movable/mech_seat_view
+	appearance_flags = KEEP_TOGETHER
+	vis_flags = VIS_INHERIT_PLANE
+	layer = ABOVE_MOB_LAYER + 0.01
+
+/atom/movable/mech_seat_view/Click(location, control, params)
+	var/obj/structure/modular_mech/body = loc
+	if(body?.hatch_open)
+		body.pilot?.Click(location, control, params)
+
+/atom/movable/mech_shell_view
+	vis_flags = VIS_INHERIT_DIR | VIS_INHERIT_PLANE | VIS_INHERIT_ID
+	layer = ABOVE_MOB_LAYER + 0.02
+
+/obj/structure/modular_mech/proc/update_seat_mask()
+	if(!seat_view)
+		return
+	var/seat_height = series == "pod" ? 3 : 1
+	seat_view.pixel_x = 8
+	seat_view.pixel_y = seat_height
+	seat_view.filters = filter(type = "alpha", icon = icon(icon, "[series]_body_pilot_mask_open", dir), y = 8 - seat_height)
+
+/obj/structure/modular_mech/proc/update_seat_display(leaving = FALSE)
+	if(!pilot)
+		return
+	var/show_pilot = hatch_open && !leaving
+	if(show_pilot && !seat_view)
+		seat_view = new(src)
+		shell_view = new(src)
+		pilot.vis_flags |= VIS_INHERIT_LAYER | VIS_INHERIT_PLANE
+		seat_view.vis_contents += pilot
+		vis_contents += list(seat_view, shell_view)
+		update_seat_mask()
+	else if(!show_pilot && seat_view)
+		pilot.vis_flags = pilot_vis_flags
+		seat_view.vis_contents -= pilot
+		vis_contents -= list(seat_view, shell_view)
+		QDEL_NULL(seat_view)
+		QDEL_NULL(shell_view)
+	// HUD viewers keep their own subscribed images. Anchor them outside the clipped sprite.
+	for(var/key in pilot.hud_list)
+		var/image/indicator = pilot.hud_list[key]
+		if(istype(indicator) && (indicator.loc == pilot || indicator.loc == src))
+			indicator.loc = show_pilot ? src : pilot
 
 /obj/structure/modular_mech/proc/release_pilot()
 	var/mob/living/carbon/human/leaving = pilot
+	if(isturf(loc) && !QDELETED(leaving))
+		playsound(src, 'sound/mecha/modular/powerloader_unbuckle.ogg', 45, FALSE)
+	if(grip_arm)
+		leaving.stop_pulling()
+	update_seat_display(leaving = TRUE)
 	pilot = null
-	UnregisterSignal(leaving, list(COMSIG_ATOM_PRE_DIR_CHANGE, COMSIG_ATOM_UPDATED_ICON))
-	console_action?.Remove(leaving)
+	cursor_target = null
+	UnregisterSignal(leaving, list(COMSIG_ATOM_PRE_DIR_CHANGE, COMSIG_MOB_STATCHANGE))
+	QDEL_LIST(pilot_actions)
+	if(visor && visor.loc == leaving)
+		leaving.transfer_item_to_loc(visor, src, force = TRUE)
 	for(var/obj/item/mech_hand_controller/controller as anything in controllers)
 		if(controller.loc == leaving)
 			leaving.transfer_item_to_loc(controller, src, force = TRUE)
-	SStgui.close_user_uis(leaving, src)
+	if(!QDELETED(leaving))
+		leaving.fov_set(previous_blind_angle, previous_black_fov)
 
 /obj/structure/modular_mech/force_eject_occupant(mob/target)
 	if(target == pilot)
@@ -64,22 +112,13 @@
 
 /obj/structure/modular_mech/container_resist_act(mob/living/user)
 	if(user == pilot && !user.incapacitated)
-		hatch_open = TRUE
-		user.forceMove(get_turf(src))
-		update_icon()
+		if(hatch_open || operate_hatch(user, TRUE))
+			user.forceMove(get_turf(src))
 
 /obj/structure/modular_mech/attack_hand(mob/living/user, list/modifiers)
 	if(user == pilot)
-		ui_interact(user)
 		return
 	if(!ishuman(user) || user.incapacitated || !user.Adjacent(src))
-		return
-	if(user.a_intent == INTENT_GRAB && !user.get_active_hand() && hatch_open && pilot)
-		var/mob/living/carbon/human/occupant = pilot
-		if(do_after(user, 2 SECONDS, src) && hatch_open && pilot == occupant && user.Adjacent(src) && !user.get_active_hand())
-			occupant.forceMove(get_turf(src))
-			if(occupant.grabbedby(user, supress_message = TRUE) && user.grab_state == GRAB_PASSIVE)
-				occupant.grabbedby(user)
 		return
 	if(!pilot && hatch_open)
 		board_mech(user)
@@ -87,118 +126,111 @@
 /obj/structure/modular_mech/crowbar_act(mob/living/user, obj/item/tool)
 	if(hatch_open || user == pilot)
 		return FALSE
+	var/obj/item/modular_mech_part/arm = user.active_mech_arm()
+	if(arm)
+		pry_hatch(user, arm)
+		return TRUE
 	var/heavy_tool = istype(tool, /obj/item/crowbar/large/modular)
 	if(!heavy_tool && boards[/obj/item/modular_mech_board] && available_charge())
 		balloon_alert(user, "привод люка под напряжением")
 		return TRUE
-	if(tool.use_tool(src, user, 2 SECONDS, volume = tool.tool_volume) && (heavy_tool || !(boards[/obj/item/modular_mech_board] && available_charge())))
-		hatch_open = TRUE
-		update_icon()
+	operate_hatch(user, TRUE, tool)
 	return TRUE
 
-/obj/structure/modular_mech/ui_state(mob/user)
-	return GLOB.contained_state
-
-/obj/structure/modular_mech/ui_interact(mob/user, datum/tgui/ui = null)
-	if(user != pilot || !user.client)
-		return
-	ui = SStgui.try_update_ui(user, src, ui)
-	if(!ui)
-		ui = new(user, src, "ModularMechCockpit", "Кабина меха")
-		ui.open()
-
-/obj/structure/modular_mech/ui_data(mob/user)
-	var/list/cargo = list()
-	for(var/obj/item/item in contents)
-		if(is_loose_cargo(item))
-			cargo += list(list("id" = item.UID(), "name" = item.declent_ru(NOMINATIVE)))
-	var/obj/item/modular_mech_part/leg = installed_part(BODY_ZONE_L_LEG)
-	var/list/rail_names = list()
-	for(var/i in 1 to rail_slots)
-		var/obj/item/mounted = rails[i]
-		rail_names += mounted ? mounted.declent_ru(NOMINATIVE) : "свободен"
-	return list(
-		"open" = hatch_open, "fallen" = fallen, "hardware" = hardware_summary(),
-		"cargo" = cargo, "rails" = rail_names, "strafe" = strafe,
-		"canStrafe" = (leg?.series in list("light", "spiderlegs")),
-		"canKick" = (leg?.series in list("loader", "combat")),
-		"hasMagnets" = (leg?.series == "loader"), "magnets" = magnets_enabled,
-	)
-
-/obj/structure/modular_mech/ui_act(action, list/params, datum/tgui/ui, datum/ui_state/state)
-	if(..())
-		return TRUE
-	var/mob/living/carbon/human/user = ui.user
-	if(user != pilot || user.loc != src || user.incapacitated)
+/// Driving moves the chassis, while leaving the seat moves the user and interrupts the action.
+/obj/structure/modular_mech/proc/operate_hatch(mob/living/user, open, obj/item/pry_tool)
+	if(!user || user.incapacitated || hatch_moving || hatch_open == open)
 		return FALSE
-	switch(action)
-		if("kick")
-			return kick_obstacle(user)
-		if("magnets")
-			var/obj/item/modular_mech_part/leg = installed_part(BODY_ZONE_L_LEG)
-			if(leg?.series != "loader" || !can_rise())
-				return FALSE
-			magnets_enabled = !magnets_enabled
-		if("hatch")
-			hatch_open = !hatch_open
-			update_icon()
-		if("leave")
-			if(!hatch_open)
-				return FALSE
-			user.forceMove(get_turf(src))
-		if("stand")
-			if(!fallen || !can_rise() || !do_after(user, 2 SECONDS, src) || user != pilot || !fallen || !can_rise() || !draw_power(2))
-				return FALSE
-			fallen = FALSE
-			transform = matrix()
-			check_support()
-		if("strafe")
-			var/obj/item/modular_mech_part/leg = installed_part(BODY_ZONE_L_LEG)
-			if(!(leg?.series in list("light", "spiderlegs")))
-				return FALSE
-			strafe = !strafe
-		if("controller")
-			for(var/obj/item/mech_hand_controller/controller as anything in controllers)
-				if(controller.arm_slot == params["slot"])
-					if(controller.loc == src)
-						user.put_in_active_hand(controller)
-					else if(controller.loc == user)
-						user.drop_item_ground(controller)
-					break
-		if("cargo")
-			var/obj/item/item = locateUID(params["id"])
-			if(!istype(item) || item.loc != src || !is_loose_cargo(item))
-				return FALSE
-			user.put_in_active_hand(item)
-		if("rail")
-			var/index = params["index"]
-			var/obj/item/mech_hand_controller/controller = user.get_active_hand()
-			if(!istype(controller) || !isnum(index) || index != round(index) || index < 1 || index > rail_slots)
-				return FALSE
-			var/obj/item/modular_mech_part/arm = controller.working_arm(user)
-			if(!arm || arm.fixed_tool_type)
-				return FALSE
-			var/obj/item/tool = locate() in arm
-			var/obj/item/mounted = rails[index]
-			if(!tool && mounted && draw_power(1))
-				mounted.forceMove(arm)
-			else if(istype(tool, /obj/item/crowbar/large/modular) && !mounted && draw_power(1))
-				tool.forceMove(src)
-				rails[index] = tool
-			else
-				return FALSE
-		else
+	var/from_seat = user == pilot
+	var/obj/item/modular_mech_part/pry_arm = user.active_mech_arm()
+	if(!from_seat && (!open || !user.Adjacent(src) || !pry_tool))
+		return FALSE
+	hatch_moving = TRUE
+	playsound(src, open ? 'sound/mecha/hydraulic.ogg' : 'sound/mecha/modular/hatch-door-close.ogg', 45, FALSE)
+	var/done
+	if(pry_tool)
+		done = pry_tool.use_tool(src, user, 1 SECONDS, volume = pry_tool.tool_volume)
+	else
+		var/action_flags = DEFAULT_DOAFTER_IGNORE | DA_IGNORE_SLOWDOWNS
+		if(from_seat)
+			action_flags |= DA_IGNORE_TARGET_LOC_CHANGE | DA_IGNORE_HELD_ITEM
+		done = do_after(user, 1 SECONDS, src, action_flags)
+	hatch_moving = FALSE
+	if(!done || QDELETED(src) || hatch_open == open)
+		return FALSE
+	if(from_seat)
+		if(!can_control(user))
 			return FALSE
+	else
+		if(!user.Adjacent(src) || (pry_arm && pry_arm != user.active_mech_arm()))
+			return FALSE
+		if(pry_tool && (!user.is_in_active_hand(pry_tool) || (!istype(pry_tool, /obj/item/crowbar/large/modular) && boards[/obj/item/modular_mech_board] && available_charge())))
+			return FALSE
+	set_hatch_open(open)
+	if(from_seat)
+		describe_action(open ? "открывает" : "закрывает", open ? "открываете" : "закрываете", "люк")
+	else
+		user.visible_message(span_notice("[DECLENT_RU_CAP(user, NOMINATIVE)] открывает люк [declent_ru(GENITIVE)] ломом."), span_notice("Вы открываете люк [declent_ru(GENITIVE)] ломом."))
 	return TRUE
+
+/obj/structure/modular_mech/proc/set_hatch_open(open)
+	if(hatch_open == open)
+		return
+	hatch_open = open
+	update_seat_display()
+	check_cockpit_grabs()
+	update_pilot_view()
+	update_icon()
+
+/obj/structure/modular_mech/proc/update_pilot_view()
+	SIGNAL_HANDLER
+	if(QDELETED(pilot))
+		return
+	if(pilot.stat == DEAD)
+		pilot.fov_set(previous_blind_angle, previous_black_fov)
+		return
+	var/angle = hatch_open ? open_blind_angle : closed_blind_angle
+	if(visor && visor.loc == pilot && pilot.head == visor)
+		var/obj/item/modular_mech_part/head = installed_part(BODY_ZONE_HEAD)
+		if(head?.is_operational() && boards[/obj/item/modular_mech_board] && available_charge())
+			angle = 0
+	pilot.fov_set(angle, previous_black_fov)
+
+/obj/item/clothing/head/mech_visor
+	name = "mech pilot helmet"
+	desc = "Подключает пилота к камерам головы меха."
+	icon_state = "helmet_sec"
+	var/obj/structure/modular_mech/home
+
+/obj/item/clothing/head/mech_visor/mob_can_equip(mob/user, slot, disable_warning, bypass_equip_delay_self, bypass_obscured, bypass_incapacitated)
+	return user == home?.pilot && slot == ITEM_SLOT_HEAD && ..()
+
+/obj/item/clothing/head/mech_visor/dropped(mob/user, slot, silent = FALSE)
+	. = ..()
+	if(!QDELETED(home))
+		forceMove(home)
+		home.update_pilot_view()
+
+/obj/item/clothing/head/mech_visor/Moved(atom/old_loc, movement_dir, forced, list/old_locs, momentum_change)
+	. = ..()
+	if(!QDELETED(home) && loc && loc != home && loc != home.pilot)
+		forceMove(home)
+
+/obj/item/clothing/head/mech_visor/Destroy()
+	if(home?.visor == src)
+		home.visor = null
+		home.update_pilot_view()
+	home = null
+	return ..()
 
 /obj/structure/modular_mech/proc/can_rise()
 	var/obj/item/modular_mech_part/left = installed_part(BODY_ZONE_L_LEG)
 	var/obj/item/modular_mech_part/right = installed_part(BODY_ZONE_R_LEG)
-	return left?.is_operational() && right?.is_operational() && boards[/obj/item/modular_mech_board/drive] && boards[/obj/item/modular_mech_board] && available_charge() >= 2
+	return left?.is_operational() && right?.is_operational() && boards[/obj/item/modular_mech_board/drive] && neural_ready()
 
 /obj/item/mech_hand_controller
 	name = "tethered mech controller"
-	desc = "Проводной контроллер руки меха. Отпустите его, чтобы вернуть в держатель."
+	desc = "Проводной контроллер руки меха. Кнопка сброса разжимает манипулятор. Повторное нажатие кнопки контроллера возвращает его в держатель."
 	icon = 'icons/obj/defib.dmi'
 	icon_state = "defibpaddles0"
 	item_state = "defibpaddles0"
@@ -224,64 +256,31 @@
 	if(!QDELETED(home) && loc != home)
 		forceMove(home)
 
-/obj/item/mech_hand_controller/on_thrown(mob/living/carbon/user, atom/target)
-	user.drop_item_ground(src)
-	return null
-
 /obj/item/mech_hand_controller/mob_can_equip(mob/user, slot, disable_warning, bypass_equip_delay_self, bypass_obscured, bypass_incapacitated)
 	return user == home?.pilot && (slot & ITEM_SLOT_HANDS) && ..()
 
 /obj/item/mech_hand_controller/Moved(atom/old_loc, movement_dir, forced, list/old_locs, momentum_change)
 	. = ..()
+	if(home?.grip_arm && arm_slot == home.grip_arm.mount_slot && old_loc == home.pilot && loc != old_loc)
+		home.pilot?.stop_pulling()
 	if(!QDELETED(home) && loc && loc != home && loc != home.pilot)
 		forceMove(home)
 
-/obj/item/mech_hand_controller/attack_self(mob/user)
-	if(user == home?.pilot)
-		home.ui_interact(user)
-
-/obj/item/mech_hand_controller/proc/working_arm(mob/living/carbon/human/user)
-	if(!home || user != home.pilot || loc != user || user.get_active_hand() != src || !home.boards[/obj/item/modular_mech_board/manipulation])
+/obj/item/mech_hand_controller/proc/working_arm(mob/living/carbon/human/user, active_only = TRUE)
+	if(!home || !user || user.loc != home || !home.can_control(user) || loc != user || !home.boards[/obj/item/modular_mech_board/manipulation] || !home.neural_ready())
+		return
+	if(user.get_active_hand() != src && (active_only || user.get_inactive_hand() != src))
 		return
 	var/obj/item/modular_mech_part/arm = home.installed_part(arm_slot)
 	if(arm?.is_operational())
 		return arm
 
-/obj/item/mech_hand_controller/proc/operate(mob/living/carbon/human/user, atom/target, list/modifiers)
-	if(!home || target == home || !(isturf(target) || isturf(target.loc)) || !home.Adjacent(target))
-		return
-	var/obj/item/modular_mech_part/arm = working_arm(user)
-	if(!arm || !home.draw_power(1))
-		home.balloon_alert(user, "манипулятор недоступен")
-		return
-	user.changeNext_move(CLICK_CD_MELEE)
-	var/obj/item/held = locate() in arm
-	if(held)
-		if(isturf(target) && LAZYACCESS(modifiers, RIGHT_CLICK) && !arm.fixed_tool_type)
-			held.forceMove(target)
-		else
-			held.melee_attack_chain(user, target, modifiers)
-		return
-	if(isitem(target))
-		var/obj/item/item = target
-		if(!item.anchored && !(item.item_flags & ABSTRACT))
-			item.forceMove(arm)
-		return
-	if(istype(target, /obj/structure/modular_mech))
-		var/obj/structure/modular_mech/other = target
-		if(!other.hatch_open && arm.series == "heavy")
-			other.hatch_open = TRUE
-			other.update_icon()
-			return
-		if(other.hatch_open && other.pilot && user.a_intent == INTENT_GRAB)
-			var/mob/living/carbon/human/occupant = other.pilot
-			if(do_after(user, 0.5 SECONDS, other) && home?.pilot == user && user.get_active_hand() == src && arm == home.installed_part(arm_slot) && arm.is_operational() && home.Adjacent(other) && other.hatch_open && other.pilot == occupant)
-				occupant.forceMove(get_turf(other))
-			return
-	if(isobj(target))
-		var/obj/object = target
-		object.attack_hand(user, modifiers)
-	else if(isliving(target) && user.a_intent == INTENT_HARM && !GLOB.pacifism_after_gt && !HAS_TRAIT(user, TRAIT_PACIFISM))
-		var/mob/living/victim = target
-		victim.apply_damage(15, BRUTE, user.zone_selected)
-		add_attack_logs(user, victim, "Hit with a modular mech manipulator")
+/// Use the physical reach of the chassis while keeping the two sides of the hatch distinct.
+/mob/living/carbon/human/Adjacent(atom/neighbor, atom/target, atom/movable/mover)
+	var/obj/structure/modular_mech/body = loc
+	if(!istype(body) || body.pilot != src || !(isturf(neighbor) || isturf(neighbor?.loc)) || neighbor == body)
+		return ..()
+	var/obj/item/mech_hand_controller/controller = get_active_hand()
+	if(istype(controller))
+		return controller.working_arm(src) && body.boards[/obj/item/modular_mech_board] && body.available_charge() && body.in_front_arc(neighbor) && body.Adjacent(neighbor, target, mover)
+	return body.through_open_hatch(neighbor) && body.Adjacent(neighbor, target, mover)

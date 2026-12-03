@@ -339,7 +339,7 @@
  * Called when this mob is grabbed by another mob.
  */
 /mob/living/proc/grabbedby(mob/living/grabber, supress_message = FALSE)
-	if(grabber == src || anchored || !isturf(grabber.loc) || !(grabber.mobility_flags & MOBILITY_PULL))
+	if(grabber == src || anchored || (!isturf(grabber.loc) && !(grabber.active_mech_arm() && can_grab_seated_pilot(src, grabber))) || !(grabber.mobility_flags & MOBILITY_PULL))
 		return FALSE
 
 	// This if-statement checks if the user is horizontal, and if the user either has no martial art, or has judo, drunk fighting or krav, in which case it should also fail
@@ -386,7 +386,8 @@
 	//		sound_to_play = grabber.dna.species.grab_sound
 	playsound(loc, sound_to_play, 50, TRUE, -1)
 
-	if(isnull(grab_state_override) && grabber.grab_state) //only the first upgrade is instantaneous
+	var/seated_target = is_exposed_mech_pilot(src, grabber)
+	if(isnull(grab_state_override) && (grabber.grab_state || seated_target))
 		var/old_grab_state = grabber.grab_state
 		visible_message(
 			span_danger("[grabber.name] начина[PLUR_ET_YUT(grabber)] усиливать хватку над [name]!"),
@@ -401,7 +402,17 @@
 			if(GRAB_NECK)
 				add_attack_logs(grabber, src, "attempted to strangle", ATKLOG_ALL)
 		CALCULATE_SKILL_MOD(grabber, FISTS_GRAB_MOD, grab_skill_mod)
-		if(!do_after(grabber, get_grab_upgrade_time(grabber) * grab_skill_mod, src, DA_IGNORE_USER_LOC_CHANGE|DA_IGNORE_TARGET_LOC_CHANGE|DA_IGNORE_HELD_ITEM, extra_checks = CALLBACK(src, PROC_REF(grab_checks_callback), grabber, old_grab_state), max_interact_count = 1, cancel_on_max = TRUE, cancel_message = span_notice("Вы перестали усиливать захват.")))
+		var/action_flags = DA_IGNORE_HELD_ITEM
+		var/action_targets = src
+		if(seated_target)
+			// Occupants keep the same loc while their chassis moves. Watch both bodies and their seats.
+			var/list/grab_targets = list(src, loc)
+			if(istype(grabber.loc, /obj/structure/modular_mech))
+				grab_targets |= grabber.loc
+			action_targets = grab_targets
+		else
+			action_flags |= DA_IGNORE_USER_LOC_CHANGE | DA_IGNORE_TARGET_LOC_CHANGE
+		if(!do_after(grabber, get_grab_upgrade_time(grabber) * grab_skill_mod, action_targets, action_flags, extra_checks = CALLBACK(src, PROC_REF(grab_checks_callback), grabber, old_grab_state), max_interact_count = 1, cancel_on_max = TRUE, cancel_message = span_notice("Вы перестали усиливать захват.")))
 			return FALSE
 		if(!grab_checks_callback(grabber, old_grab_state))
 			return FALSE
@@ -456,7 +467,7 @@
 
 /// Addtitional checks for do_after.
 /mob/living/proc/grab_checks_callback(mob/living/grabber, old_grab_state)
-	return grabber.pulling && grabber.pulling == src && grabber.grab_state == old_grab_state && isturf(grabber.loc) && isturf(loc)
+	return grabber.pulling && grabber.pulling == src && grabber.grab_state == old_grab_state && ((isturf(grabber.loc) && isturf(loc)) || can_grab_seated_pilot(src, grabber))
 
 /// Used to override grab upgrade speed.
 /mob/living/proc/get_grab_upgrade_time(mob/living/grabber)

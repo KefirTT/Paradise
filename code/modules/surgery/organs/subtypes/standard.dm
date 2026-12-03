@@ -628,6 +628,7 @@
 	forced = FALSE,
 	updating_health = TRUE,
 	silent = FALSE,
+	transferred = FALSE,
 )
 	. = ..()
 	if(brute_dam + burn_dam > 50)

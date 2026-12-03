@@ -636,6 +636,9 @@ emp_act
  * This proc handles being hit by a thrown atom.
  */
 /mob/living/carbon/human/hitby(atom/movable/AM, skipcatch = FALSE, hitpush = TRUE, blocked = FALSE, datum/thrownthing/throwingdatum)
+	var/obj/structure/modular_mech/cabin = loc
+	if(istype(cabin) && cabin.pilot == src)
+		hitpush = FALSE
 	var/spec_return = dna.species.spec_hitby(AM, src)
 	if(spec_return)
 		return spec_return

@@ -343,7 +343,7 @@
 /atom/movable/proc/proceed_attack_results(obj/item/item, mob/living/user, list/modifiers, def_zone)
 	return ATTACK_CHAIN_PROCEED_SUCCESS
 
-/obj/proceed_attack_results(obj/item/item, mob/living/user, list/modifiers)
+/obj/proceed_attack_results(obj/item/item, mob/living/user, list/modifiers, def_zone, attack_dir = get_dir(user, src))
 	. = ATTACK_CHAIN_PROCEED_SUCCESS
 	if(!item.force)
 		user.visible_message(
@@ -355,7 +355,7 @@
 		span_danger("[user] ударил[GEND_A_O_I(user)] [declent_ru(ACCUSATIVE)] [item.declent_ru(INSTRUMENTAL)]!"),
 		span_danger("Вы ударили [declent_ru(ACCUSATIVE)] [item.declent_ru(INSTRUMENTAL)]!"),
 	)
-	take_damage(item.get_final_force(user), item.damtype, MELEE, TRUE, get_dir(user, src), item.armour_penetration)
+	take_damage(item.get_final_force(user, src), item.damtype, MELEE, TRUE, attack_dir, item.armour_penetration)
 	if(QDELETED(src)) // thats a pretty common behavior with objects, when they take damage
 		return ATTACK_CHAIN_BLOCKED_ALL
 

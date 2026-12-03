@@ -90,3 +90,9 @@
 
 #define MECH_HAND_LEFT "в левую руку"
 #define MECH_HAND_RIGHT "в правую руку"
+
+// Actions forwarded by modular mech hand controllers.
+#define MECH_HAND_INTERACT 1
+#define MECH_HAND_ACTIVATE 2
+#define MECH_HAND_DROP 3
+#define MECH_HAND_THROW 4

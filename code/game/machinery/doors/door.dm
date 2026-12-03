@@ -267,7 +267,7 @@
 	return ..()
 
 /obj/machinery/door/proc/unrestricted_side(mob/M) //Allows for specific side of airlocks to be unrestrected (IE, can exit maint freely, but need access to enter)
-	return get_dir(src, M) & unres_sides
+	return get_dir(src, get_turf(M)) & unres_sides
 
 /obj/machinery/door/proc/try_to_crowbar(mob/user, obj/item/I)
 	return
@@ -425,7 +425,7 @@
 /obj/machinery/door/proc/close()
 	if(density)
 		return TRUE
-	if(operating || welded)
+	if(operating || welded || (obj_flags & EMAGGED))
 		return FALSE
 	if(safe)
 		for(var/turf/turf in locs)

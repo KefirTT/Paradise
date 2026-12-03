@@ -91,7 +91,7 @@
 		to_chat(user, span_warning("[user.mind.martial_art.no_guns_message]"))
 		return
 
-	if(HAS_TRAIT(user, TRAIT_CHUNKYFINGERS))
+	if(used_with_chunky_fingers(user))
 		to_chat(user, span_warning("Ваш палец слишком велик для спускового крючка!"))
 		return
 

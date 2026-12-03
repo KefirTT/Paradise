@@ -44,4 +44,5 @@
 
 /obj/machinery/door/poddoor/shutters/radiation/close()
 	. = ..()
-	rad_insulation = RAD_EXTREME_INSULATION
+	if(.)
+		rad_insulation = RAD_EXTREME_INSULATION

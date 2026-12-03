@@ -27,6 +27,8 @@
 	var/mob/firer = null
 	/// The gun or object projectile came from.
 	var/atom/firer_source_atom = null
+	/// Set at launch, including for point-blank shots, independently of the pilot's personal firearm.
+	var/fired_from_mech_arm = FALSE
 	var/obj/item/ammo_casing/ammo_casing = null
 	/// Used to determine sound and attack message.
 	var/suppressed = FALSE

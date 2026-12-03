@@ -207,12 +207,12 @@
 	else
 		Weaken(stun_duration)
 
-/mob/living/carbon/proc/help_shake_act(mob/living/carbon/shaker)
+/mob/living/carbon/proc/help_shake_act(mob/living/carbon/shaker, lift_power)
 	if(shaker == src && ishuman(src))
 		check_self_for_injuries()
 		return
 
-	if(on_fire)
+	if(on_fire && !lift_power)
 		var/self_message = span_warning("Вы пытаетесь потушить [name].")
 		if(prob(30) && ishuman(shaker)) // 30% chance of burning your hands
 			var/mob/living/carbon/human/human_shaker = shaker
@@ -252,20 +252,24 @@
 			if(human_src.w_uniform)
 				human_src.w_uniform.add_fingerprint(shaker)
 
+		lift_power = lift_power || 1
 		set_resting(FALSE, instant = TRUE)
-		AdjustSleeping(-10 SECONDS)
-		AdjustParalysis(-6 SECONDS)
-		AdjustStunned(-6 SECONDS)
-		AdjustWeakened(-6 SECONDS)
-		AdjustKnockdown(-6 SECONDS)
-		adjustStaminaLoss(-10)
+		AdjustSleeping(-10 SECONDS * lift_power)
+		AdjustParalysis(-6 SECONDS * lift_power)
+		AdjustStunned(-6 SECONDS * lift_power)
+		AdjustWeakened(-6 SECONDS * lift_power)
+		AdjustKnockdown(-6 SECONDS * lift_power)
+		adjustStaminaLoss(-10 * lift_power)
 
 		if(body_position != STANDING_UP && !resting && !buckled)
 			get_up(instant = TRUE)
 
 		playsound(loc, 'sound/weapons/thudswoosh.ogg', 50, TRUE, -1)
 
-		if(!player_logged)
+		var/obj/structure/modular_mech/helper = shaker.loc
+		if(istype(helper) && shaker.active_mech_arm())
+			helper.describe_action("поддерживает", "поддерживаете", "[declent_ru(ACCUSATIVE)] манипулятором, помогая подняться", src, "Манипулятор поддерживает вас, помогая подняться.")
+		else if(!player_logged)
 			shaker.visible_message(
 				span_notice("[shaker] тряс[PLUR_YOT_UT(shaker)] [name], пытаясь поднять [GEND_HIS_HER(src)]."),
 				span_notice("Вы трясёте [name], пытаясь поднять [GEND_HIS_HER(src)]."),
@@ -562,7 +566,7 @@
 		throw_mode_off()
 	else
 		throw_mode_on()
-	var/obj/item/I = get_active_hand()
+	var/obj/item/I = get_interaction_item()
 	if(I)
 		SEND_SIGNAL(I, COMSIG_CARBON_TOGGLE_THROW, in_throw_mode)
 
@@ -626,18 +630,26 @@
 	if(!istype(cabin) || cabin.pilot != src)
 		cabin = null
 	var/obj/item/held_item = get_active_hand()
+	if(!target || is_screen_atom(target))
+		return FALSE
 	if(cabin && istype(held_item, /obj/item/mech_hand_controller))
-		drop_item_ground(held_item)
-		return TRUE
-	if(!target || (!isturf(loc) && !cabin?.hatch_open) || is_screen_atom(target))
+		var/obj/item/mech_hand_controller/controller = held_item
+		return controller.mech_act(src, MECH_HAND_THROW, target)
+	if(!isturf(loc) && !cabin?.through_open_hatch(target))
 		return FALSE
 
+	return throw_from_hand(target, held_item, src)
+
+/mob/living/carbon/proc/throw_from_hand(atom/target, obj/item/held_item, atom/movable/origin, obj/item/modular_mech_part/arm)
 	var/atom/movable/thrown_thing
 	// we can't check for if it's a neckgrab throw when totaling up power_throw
 	// since we've already stopped pulling them by then, so get it early
 	var/neckgrab_throw = FALSE
 	if(!held_item)
-		if(isliving(pulling) && grab_state >= GRAB_AGGRESSIVE && (pull_hand == PULL_WITHOUT_HANDS || pull_hand == hand))
+		if(arm && isobj(pulling) && !pulling.anchored && !istype(pulling, /obj/structure/modular_mech) && pull_hand == hand && grab_state >= GRAB_AGGRESSIVE)
+			thrown_thing = pulling
+			stop_pulling()
+		else if(isliving(pulling) && grab_state >= GRAB_AGGRESSIVE && (pull_hand == PULL_WITHOUT_HANDS || pull_hand == hand))
 			var/mob/living/throwable_mob = pulling
 			if(!throwable_mob.buckled)
 				thrown_thing = throwable_mob
@@ -652,11 +664,11 @@
 			return FALSE
 		thrown_thing = held_item.on_thrown(src, target)
 
-	if(!thrown_thing)
+	if(!thrown_thing || (origin != src && istype(thrown_thing.loc, /obj/item/modular_mech_part)))
 		return FALSE
 
-	if(cabin && thrown_thing.loc == cabin)
-		thrown_thing.forceMove(get_turf(cabin))
+	if(istype(loc, /obj/structure/modular_mech) && thrown_thing.loc == loc)
+		thrown_thing.forceMove(get_turf(origin))
 
 	var/mob/living/throwing_mob
 	if(isliving(thrown_thing))
@@ -670,22 +682,24 @@
 
 	//We assign a default frequency number for the sound of the throw.
 	var/frequency_number = 1
-	if(!throwing_mob)
-		var/obj/item/thrown_item = thrown_thing	// always item otherwise
+	if(isitem(thrown_thing))
+		var/obj/item/thrown_item = thrown_thing
 		//At normal weight, the frequency is at 1. For tiny, it is 1.25. For huge, it is 0.75.
 		frequency_number = 1 - (thrown_item.w_class - 3) / 8
 
 	var/power_throw = 0
-	if(HAS_TRAIT(src, TRAIT_HULK))
+	if(arm)
+		power_throw += arm.arm_profile.strength.level_num - 2
+	else if(HAS_TRAIT(src, TRAIT_HULK))
 		power_throw++
-	if(HAS_TRAIT(src, TRAIT_DWARF))
+	if(!arm && HAS_TRAIT(src, TRAIT_DWARF))
 		power_throw--
 	if(throwing_mob && HAS_TRAIT(throwing_mob, TRAIT_DWARF))
 		power_throw++
 	if(neckgrab_throw)
 		power_throw++
 
-	do_attack_animation(target, no_effect = TRUE)
+	origin.do_attack_animation(target, no_effect = TRUE)
 	var/sound/throwsound = 'sound/weapons/throw.ogg'
 	var/power_throw_text = ""
 	if(power_throw > 0) //If we have anything that boosts our throw power like hulk, we use the rougher heavier variant.
@@ -695,23 +709,31 @@
 		throwsound = 'sound/weapons/throwsoft.ogg'
 		power_throw_text = " слабо"
 
-	var/speed = get_throw_speed(max(1, thrown_thing.throw_speed + power_throw))
-	var/range = get_throw_range(thrown_thing.throw_range)
+	var/speed = max(1, thrown_thing.throw_speed + power_throw)
+	var/range = thrown_thing.throw_range
+	if(arm)
+		speed *= arm.arm_profile.strength.throw_speed_modifier
+		range = range * arm.arm_profile.strength.level_num + arm.arm_profile.strength.throw_range_delta
+	else
+		speed = get_throw_speed(speed)
+		range = get_throw_range(range)
 
 	// Adds a bit of randomness in the frequency to not sound exactly the same.
 	// The volume of the sound takes the minimum between the distance thrown or the max range an item,
 	// but no more than 50. Short throws are quieter. A fast throwing speed also makes the noise sharper.
 	frequency_number = frequency_number + (rand(-5, 5) / 100)
 
-	var/volume = min(8 * min(get_dist(loc, target), range), 50)
-	playsound(src, throwsound, volume, vary = TRUE, extrarange = -1, frequency = frequency_number)
+	var/volume = min(8 * min(get_dist(get_turf(origin), target), range), 50)
+	playsound(origin, throwsound, volume, vary = TRUE, extrarange = -1, frequency = frequency_number)
 
-	visible_message(
-		span_danger("[name][power_throw_text] броса[PLUR_ET_YUT(src)] [thrown_thing.declent_ru(ACCUSATIVE)]."),
-		span_danger("Вы[power_throw_text] бросаете [thrown_thing.declent_ru(ACCUSATIVE)]."),
-	)
-	newtonian_move(get_dir(target, src))
-	thrown_thing.throw_at(target, range, speed, src, null, null, null, move_force)
+	var/self_message = span_danger("Вы[power_throw_text] бросаете [thrown_thing.declent_ru(ACCUSATIVE)].")
+	if(origin == src)
+		visible_message(span_danger("[name][power_throw_text] броса[PLUR_ET_YUT(src)] [thrown_thing.declent_ru(ACCUSATIVE)]."), self_message)
+	else
+		origin.visible_message(span_danger("[DECLENT_RU_CAP(origin, NOMINATIVE)] бросает [thrown_thing.declent_ru(ACCUSATIVE)]."), ignored_mobs = src)
+		to_chat(src, self_message)
+	origin.newtonian_move(get_dir(target, get_turf(origin)))
+	. = thrown_thing.throw_at(target, range, speed, src, null, null, null, origin.move_force, mech_throw = !!arm)
 	thrown_thing.scatter_atom()
 
 //generates realistic-ish pulse output based on preset levels

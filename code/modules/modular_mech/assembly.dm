@@ -173,7 +173,7 @@
 	var/list/hardware = list()
 	if(chassis)
 		for(var/obj/item/item in chassis)
-			if(chassis.boards[item.type] == item || (item in chassis.rods))
+			if(chassis.is_installed_board(item) || (item in chassis.rods))
 				hardware += list(list("id" = item.UID(), "name" = item.declent_ru(NOMINATIVE)))
 	return list("body" = chassis?.declent_ru(NOMINATIVE), "slots" = rows, "power" = chassis?.hardware_summary(), "hardware" = hardware)
 
@@ -186,7 +186,7 @@
 	switch(action)
 		if("ejectHardware")
 			var/obj/item/item = locateUID(params["id"])
-			if(!chassis || !istype(item) || item.loc != chassis || !(chassis.boards[item.type] == item || (item in chassis.rods)))
+			if(!chassis || !istype(item) || item.loc != chassis || !(chassis.is_installed_board(item) || (item in chassis.rods)))
 				return FALSE
 			item.forceMove(get_turf(user))
 			user.put_in_hands(item)

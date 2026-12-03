@@ -191,7 +191,7 @@
 		gun_firemode,\
 		CALLBACK(src, PROC_REF(set_bursting)),\
 		CALLBACK(src, PROC_REF(reset_fire)),\
-		CALLBACK(src, PROC_REF(process_fire)),\
+		CALLBACK(src, PROC_REF(try_process_fire)),\
 		windup_autofire,\
 		windup_autofire_reduction_multiplier,\
 		windup_autofire_cap,\
@@ -456,7 +456,7 @@
 	if(modifiers[MIDDLE_CLICK])
 		return
 
-	if(modifiers[RIGHT_CLICK])
+	if(modifiers[RIGHT_CLICK] || modifiers[BUTTON] == RIGHT_CLICK)
 		return
 
 	if(modifiers[ALT_CLICK])
@@ -507,6 +507,8 @@
 		return
 
 	calculate_target(object, user, params)
+	if(!can_fire_from_cockpit(target, user, src.modifiers))
+		return
 	if(gun_firemode == GUN_FIREMODE_SEMIAUTO)
 		INVOKE_ASYNC(src, PROC_REF(do_semiauto_fire))
 		return TRUE
@@ -592,7 +594,7 @@
 
 /// Single-shot fire path, runs process_fire and resets state on success.
 /obj/item/gun/proc/do_semiauto_fire()
-	if(process_fire())
+	if(try_process_fire())
 		reset_fire()
 
 ///Clean all references
@@ -785,11 +787,16 @@
 	gun_user = user
 	modifiers = null
 	setup_bullet_accuracy()
-	. = process_fire(zone_override)
+	. = try_process_fire(zone_override)
 	src.target = old_target
 	gun_user = old_user
 	modifiers = old_modifiers
 	setup_bullet_accuracy()
+
+/obj/item/gun/proc/try_process_fire(zone_override)
+	if(!can_fire_from_cockpit(target, gun_user, modifiers))
+		return NONE
+	return process_fire(zone_override)
 
 /obj/item/gun/proc/process_fire(zone_override)
 	var/atom/target = src.target
@@ -825,14 +832,14 @@
 				to_chat(user, span_warning("В [declent_ru(ACCUSATIVE)] заряжены смертельные патроны! Лучше не рисковать..."))
 				return
 		on_pre_process_fire(user, target)
-		if(!on_windup_check())
+		if(!on_windup_check() || (windup_delay && !can_fire_from_cockpit(target, user, modifiers)))
 			return NONE
 		sprd = accuracy.randomize_spread(user, bonus_spread, shots_counter)
 		if(!chambered.fire(target = target, user = user, modifiers = modifiers, distro = null, quiet = suppressed, zone_override = zone_override, spread = sprd, firer_source_atom = src, damage_mod = damage_mod, stamina_mod = stamina_mod))
 			shoot_with_empty_chamber(user)
 			return NONE
 		else
-			if(get_dist(user, target) <= 1) //Making sure whether the target is in vicinity for the pointblank shot
+			if(get_dist(get_turf(user), get_turf(target)) <= 1) // Use the firing tile even when the shooter is seated.
 				shoot_live_shot(user, target, TRUE)
 			else
 				shoot_live_shot(user, target, FALSE)

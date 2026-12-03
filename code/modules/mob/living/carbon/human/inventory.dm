@@ -188,6 +188,10 @@
 
 /mob/living/carbon/human/can_unEquip(obj/item/I, force = FALSE, disable_messages = TRUE, atom/newloc = null, no_move = FALSE, invdrop = TRUE, silent = TRUE)
 	. = ..()
+	if(istype(I?.loc, /obj/item/modular_mech_part))
+		var/obj/item/modular_mech_part/arm = I.loc
+		if(arm.fixed_tool_type)
+			return FALSE
 	var/obj/item/organ/O = I
 	if(istype(O) && O.owner == src)
 		return FALSE // keep a good grip on your heart

@@ -438,7 +438,7 @@ GAME_VERB_SRC(/obj/machinery/computer/card, eject_id, oview(1), "Извлечь 
 					scan = null
 					playsound(src, 'sound/machines/terminal_insert_disc.ogg', 50, FALSE)
 			else if(Adjacent(usr))
-				var/obj/item/I = usr.get_active_hand()
+				var/obj/item/I = usr.get_interaction_item()
 				if(is_id_card(I))
 					if(!check_access(I))
 						playsound(get_turf(src), 'sound/machines/buzz-sigh.ogg', 50, FALSE)
@@ -463,7 +463,7 @@ GAME_VERB_SRC(/obj/machinery/computer/card, eject_id, oview(1), "Извлечь 
 					modify = null
 					playsound(src, 'sound/machines/terminal_insert_disc.ogg', 50, FALSE)
 			else if(Adjacent(usr))
-				var/obj/item/I = usr.get_active_hand()
+				var/obj/item/I = usr.get_interaction_item()
 				if(is_id_card(I))
 					usr.drop_transfer_item_to_loc(I, src)
 					modify = I

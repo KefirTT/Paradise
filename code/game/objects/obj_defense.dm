@@ -13,7 +13,7 @@
 	update_integrity(obj_integrity - damage_amount, damage_flag)
 
 /// Returns the damage value of the attack after processing the obj's various armor protections
-/obj/proc/run_obj_armor(damage_amount, damage_type, damage_flag = 0, attack_dir, armour_penetration = 0)
+/obj/proc/run_obj_armor(damage_amount, damage_type, damage_flag = 0, attack_dir, armour_penetration = 0, datum/armor_hit/hit)
 	if(damage_flag == MELEE && damage_amount < damage_deflection)
 		return 0
 	if(damage_type != BRUTE && damage_type != BURN)
@@ -25,6 +25,8 @@
 		armor_protection = armor.getRating(damage_flag)
 	if(damage_type == BRUTE && (damage_flag == MELEE || damage_flag == BULLET))
 		if(penetrates_armor(armor_protection, armour_penetration))
+			if(hit)
+				hit.penetrated = TRUE
 			return damage_amount
 		return round(damage_amount * (1 - clamp(armor.getRating(ABSORPTION), 0, 100) / 100), DAMAGE_PRECISION)
 	if(armor_protection)		//Only apply weak-against-armor/hollowpoint effects if there actually IS armor.
@@ -84,11 +86,12 @@
 		if(BURN)
 			playsound(loc, 'sound/items/welder.ogg', 100, TRUE)
 
-/obj/hitby(atom/movable/AM, skipcatch, hitpush, blocked, datum/thrownthing/throwingdatum)
+/obj/hitby(atom/movable/AM, skipcatch, hitpush, blocked, datum/thrownthing/throwingdatum, incoming_dir = get_dir(src, AM))
 	..()
+	var/impact_damage = throw_impact_damage(AM.throwforce, throwingdatum)
 	var/obj/item/thrown_item = AM
 	var/penetration = istype(thrown_item) ? thrown_item.armour_penetration : 0
-	take_damage(AM.throwforce, BRUTE, MELEE, 1, get_dir(src, AM), penetration)
+	take_damage(impact_damage, BRUTE, MELEE, 1, incoming_dir, penetration)
 
 /obj/ex_act(severity, target)
 	if(resistance_flags & (INDESTRUCTIBLE))
@@ -109,15 +112,15 @@
 		if(EXPLODE_LIGHT)
 			take_damage(rand(10, 90), BRUTE, BOMB, 0)
 
-/obj/bullet_act(obj/projectile/P)
+/obj/bullet_act(obj/projectile/P, def_zone, damage_already_applied = FALSE)
 	. = ..()
 	playsound(src, P.hitsound, 50, TRUE)
 	visible_message(
 		span_danger(pick(list("[DECLENT_RU_CAP(src, NOMINATIVE)] поражен[GEND_A_O_Y(src)] [P.declent_ru(INSTRUMENTAL)]!",
 		"[DECLENT_RU_CAP(P, NOMINATIVE)] попадает в [declent_ru(ACCUSATIVE)]!")))
 	)
-	if(!QDELETED(src)) //Bullet on_hit effect might have already destroyed this object
-		take_damage(P.damage, P.damage_type, P.flag, 0, projectile_impact_direction(P), P.armour_penetration)
+	if(!damage_already_applied && !QDELETED(src)) //Bullet on_hit effect might have already destroyed this object
+		take_damage(P.damage_to_object(src), P.damage_type, P.flag, 0, projectile_impact_direction(P), P.armour_penetration)
 
 /obj/proc/projectile_impact_direction(obj/projectile/projectile)
 	return turn(projectile.dir, 180)

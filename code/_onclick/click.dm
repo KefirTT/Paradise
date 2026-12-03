@@ -61,6 +61,9 @@
 		return
 
 	var/list/modifiers = params2list(params)
+	if(istype(A, /obj/structure/modular_mech) && isliving(src) && (modifiers[RIGHT_CLICK] || modifiers[BUTTON] == RIGHT_CLICK) && !A.IsObscured())
+		var/obj/structure/modular_mech/clicked_chassis = A
+		A = clicked_chassis.exposed_pilot(src) || A
 
 	if(SEND_SIGNAL(src, COMSIG_MOB_CLICKON, A, modifiers) & COMSIG_MOB_CANCEL_CLICKON)
 		return
@@ -80,6 +83,11 @@
 
 	if(SEND_SIGNAL(src, COMSIG_MOB_CLICKON, A, modifiers) & COMSIG_MOB_CANCEL_CLICKON)
 		return
+
+	if(istype(loc, /obj/structure/modular_mech))
+		var/obj/structure/modular_mech/body = loc
+		if(body.handles_pilot_click(src, A, modifiers))
+			return
 
 	if(LAZYACCESS(modifiers, MIDDLE_CLICK))
 		if(LAZYACCESS(modifiers, SHIFT_CLICK))
@@ -174,7 +182,7 @@
 
 	if(istype(W, /obj/item/mech_hand_controller) && istype(loc, /obj/structure/modular_mech))
 		var/obj/item/mech_hand_controller/controller = W
-		controller.operate(src, A, modifiers)
+		controller.mech_act(src, MECH_HAND_INTERACT, A, modifiers)
 		return
 
 	if(!loc.allow_click()) // This is going to stop you from telekinesing from inside a closet, but I don't shed many tears for that
@@ -542,7 +550,16 @@
 
 /// Simple helper to face what you clicked on, in case it should be needed in more than one place
 /mob/proc/face_atom(atom/atom_to_face)
-	if(stat || buckled || !atom_to_face || !x || !y || !atom_to_face.x || !atom_to_face.y)
+	if(stat || buckled)
+		return FALSE
+	var/direction = facing_direction_to(atom_to_face)
+	if(!direction)
+		return FALSE
+	setDir(direction)
+	return TRUE
+
+/atom/proc/facing_direction_to(atom/atom_to_face)
+	if(!atom_to_face || !x || !y || !atom_to_face.x || !atom_to_face.y)
 		return FALSE
 	var/dx = atom_to_face.x - x
 	var/dy = atom_to_face.y - y
@@ -561,8 +578,7 @@
 		else
 			direction = WEST
 
-	setDir(direction)
-	return TRUE
+	return direction
 
 /atom/movable/screen/click_catcher
 	icon_state = "catcher"

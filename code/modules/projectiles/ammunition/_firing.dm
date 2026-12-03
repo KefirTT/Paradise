@@ -27,6 +27,7 @@
 	BB.original = target
 	BB.firer = user
 	BB.firer_source_atom = firer_source_atom
+	BB.fired_from_mech_arm = istype(firer_source_atom?.loc, /obj/item/modular_mech_part) && user.active_mech_arm() == firer_source_atom.loc
 	BB.damage *= damage_mod
 	BB.stamina *= stamina_mod
 	BB.range *= range_modifier
@@ -71,7 +72,7 @@
 	BB.ammo_casing = src
 
 	// Point blank adjacent mob/object always gets hit.
-	if(target && !isturf(target) && get_dist(user, target) <= 1)
+	if(target && !isturf(target) && get_dist(curloc, targloc) <= 1 && curloc.z == targloc.z)
 		BB.starting = curloc
 		BB.prehit(target)
 		if(BB.prehit_cancelled)

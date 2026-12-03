@@ -195,11 +195,13 @@
 	)
 
 /obj/structure/holosign/barrier/cyborg/bullet_act(obj/projectile/P)
-	take_damage((P.damage / 5) , BRUTE, MELEE, 1)	//Doesn't really matter what damage flag it is.
+	take_damage(P.damage_to_object(src, P.damage / 5), BRUTE, MELEE, 1)
+	if(QDELETED(src))
+		return
 	if(istype(P, /obj/projectile/energy/electrode))
-		take_damage(10, BRUTE, MELEE, 1)	//Tasers aren't harmful.
+		take_damage(P.damage_to_object(src, 10), BRUTE, MELEE, 1)
 	if(istype(P, /obj/projectile/beam/disabler))
-		take_damage(5, BRUTE, MELEE, 1)	//Disablers aren't harmful.
+		take_damage(P.damage_to_object(src, 5), BRUTE, MELEE, 1)
 
 /obj/structure/holosign/barrier/cyborg/hacked
 	name = "Charged Energy Field"
@@ -218,7 +220,7 @@
 	)
 
 /obj/structure/holosign/barrier/cyborg/hacked/bullet_act(obj/projectile/P)
-	take_damage(P.damage, BRUTE, MELEE, 1)	//Yeah no this doesn't get projectile resistance.
+	take_damage(P.damage_to_object(src), BRUTE, MELEE, 1)	//Yeah no this doesn't get projectile resistance.
 
 /obj/structure/holosign/barrier/cyborg/hacked/attack_hand(mob/living/user)
 	. = ..()

@@ -264,7 +264,7 @@
 	switch(ui_modal_act(src, action, params))
 		if(UI_MODAL_ANSWER)
 			if(params["id"] == "del_rec" && active_record)
-				var/obj/item/C = usr.get_active_hand()
+				var/obj/item/C = usr.get_interaction_item()
 				if(!istype(C) || !C.GetID())
 					set_temp("ID карта не предъявлена.", "danger")
 					return

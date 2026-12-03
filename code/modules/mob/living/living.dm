@@ -1096,6 +1096,9 @@ GAME_VERB(/mob/living, resist, "Сопротивляться", VERB_CATEGORY_IC)
 				var/martial_override = grabber.mind?.martial_art?.get_resist_chance(GRAB_KILL, grabber.pulling)
 				. = isnull(martial_override) ? GRAB_RESIST_CHANCE_KILL : martial_override
 	if(. > 0)
+		var/obj/structure/modular_mech/body = grabber.loc
+		if(istype(body) && body.grip_arm && grabber.pulling == src)
+			. *= body.grip_arm.arm_profile.strength.grab_speed_modifier
 		if(ishuman(src))
 			var/mob/living/carbon/human/human = src
 			. *= human.physiology.grab_resist_mod
@@ -1583,7 +1586,7 @@ GAME_VERB(/mob/living, resist, "Сопротивляться", VERB_CATEGORY_IC)
 			for(var/datum/disease/virus/virus in pulled_living.diseases)
 				virus.Contract(src, act_type = CONTACT, need_protection_check = TRUE, zone = hand ? BODY_ZONE_PRECISE_L_HAND : BODY_ZONE_PRECISE_R_HAND)
 
-			if(iscarbon(pulled_living) && HAS_TRAIT(src, TRAIT_STRONG_GRABBER))
+			if(iscarbon(pulled_living) && HAS_TRAIT(src, TRAIT_STRONG_GRABBER) && !active_mech_arm() && !is_exposed_mech_pilot(pulled_living, src))
 				pulled_living.grabbedby(src)
 
 			set_pull_offsets(pulled_living, state)
@@ -1595,7 +1598,7 @@ GAME_VERB(/mob/living, resist, "Сопротивляться", VERB_CATEGORY_IC)
 /mob/living/proc/set_pull_offsets(mob/living/target, grab_state_to_offset = GRAB_PASSIVE, animate = TRUE)
 	if(HAS_TRAIT(target, TRAIT_FORCE_GRASPED))
 		return // Force Grab should not rotate or pixel-shift the victim.
-	if(target.buckled)
+	if(target.buckled || is_exposed_mech_pilot(target, src))
 		return //don't make them change direction or offset them if they're buckled into something.
 	var/offset = 0
 	switch(grab_state_to_offset)
@@ -1608,7 +1611,7 @@ GAME_VERB(/mob/living, resist, "Сопротивляться", VERB_CATEGORY_IC)
 		if(GRAB_KILL)
 			offset = GRAB_PIXEL_SHIFT_KILL
 	var/same_loc = target.loc == loc
-	var/direction = same_loc ? dir : get_dir(target, src)
+	var/direction = same_loc ? dir : get_dir(target, get_turf(src))
 	target.setDir(direction)
 	target.update_layer()
 	var/dir_filter = target.dir
@@ -1691,7 +1694,7 @@ GAME_VERB(/mob/living, resist, "Сопротивляться", VERB_CATEGORY_IC)
 	for(var/obj/item/item as anything in get_equipped_items(INCLUDE_POCKETS | INCLUDE_HELD))
 		item.extinguish_light(force)
 
-/mob/living/throw_at(atom/target, range, speed, mob/thrower, spin, diagonals_first, datum/callback/callback, force, dodgeable, block_movement)
+/mob/living/throw_at(atom/target, range, speed, mob/thrower, spin, diagonals_first, datum/callback/callback, force, dodgeable, block_movement, mech_throw)
 	stop_pulling()
 	return ..()
 

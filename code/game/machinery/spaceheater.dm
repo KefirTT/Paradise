@@ -151,7 +151,7 @@
 				set_temperature = dd_range(0, 90, set_temperature + value)
 
 			if("cellremove")
-				if(open && cell && !usr.get_active_hand())
+				if(open && cell && !usr.get_interaction_item())
 					cell.update_icon()
 					cell.forceMove_turf()
 					usr.put_in_hands(cell, ignore_anim = FALSE)
@@ -161,7 +161,7 @@
 
 			if("cellinstall")
 				if(open && !cell)
-					var/obj/item/stock_parts/cell/C = usr.get_active_hand()
+					var/obj/item/stock_parts/cell/C = usr.get_interaction_item()
 					if(istype(C))
 						usr.drop_transfer_item_to_loc(C, src)
 						cell = C

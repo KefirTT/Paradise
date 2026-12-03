@@ -75,11 +75,12 @@
 	update_appearance(UPDATE_ICON)
 
 /obj/item/flashlight/attack_self(mob/user)
-	if(!isturf(user.loc))
+	var/atom/movable/origin = hand_interaction_origin(user)
+	if(!isturf(origin.loc))
 		balloon_alert(user, "нельзя включить здесь!")
 		return FALSE
 	on = !on
-	playsound(user, togglesound, 100, TRUE)
+	playsound(origin, togglesound, 100, TRUE)
 	update_brightness()
 	update_equipped_item(update_speedmods = FALSE)
 	return TRUE

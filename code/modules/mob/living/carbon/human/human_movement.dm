@@ -30,6 +30,11 @@
 	return ..()
 
 /mob/living/carbon/human/Move(atom/newloc, direct = NONE, glide_size_override = 0, update_dir = TRUE)
+	var/obj/structure/modular_mech/body = loc
+	if(istype(body) && body.pilot == src)
+		if(pulledby && pulledby.grab_state >= GRAB_NECK && newloc == pulledby.loc && can_grab_seated_pilot(src, pulledby))
+			return forceMove(get_turf(pulledby))
+		return FALSE
 	. = ..()
 	if(.) // did we actually move?
 		if(body_position != LYING_DOWN && !buckled && !throwing)

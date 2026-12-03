@@ -196,9 +196,9 @@
 		if("choose_silicon")
 			choose_silicon(ui.user)
 		if("insert_module")
-			insert_module(ui.user, ui.user.get_active_hand())
+			insert_module(ui.user, ui.user.get_interaction_item())
 		if("authorization")
-			check_id(ui.user, ui.user.get_active_hand())
+			check_id(ui.user, ui.user.get_interaction_item())
 		if("change_laws")
 			upload_module(ui.user)
 

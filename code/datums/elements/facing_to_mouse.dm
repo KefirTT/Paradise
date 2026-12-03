@@ -15,11 +15,11 @@
 
 /datum/element/facing_to_mouse/proc/on_mouse_enter(mob/source, atom/target)
 	SIGNAL_HANDLER
-	var/client/mob_client = source.client
-	if(!mob_client)
-		return
-
 	if(source.incapacitated)
 		return
 
+	if(istype(source.loc, /obj/structure/modular_mech))
+		var/obj/structure/modular_mech/body = source.loc
+		body.face_cursor(source, target)
+		return
 	source.face_atom(target)

@@ -357,7 +357,7 @@
 	)
 	throwned_mob.take_organ_damage(damage)
 	if(!self_hurt)
-		take_damage(damage, BRUTE)
+		take_damage(throw_impact_damage(damage, throwingdatum), BRUTE)
 	throwned_mob.Knockdown(3 SECONDS)
 
 #undef MOB_DAMAGE_FROM_OBJECTS_MODIFIER

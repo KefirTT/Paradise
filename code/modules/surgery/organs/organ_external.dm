@@ -70,7 +70,9 @@
 	var/brute_mod = 1
 	/// Burn modifier allpied to received damage
 	var/burn_mod = 1
-	/// Curent bodypart brute damage
+	/// Direct damage redirected to neighbouring parts while this part is saturated.
+	var/overflow_damage = 0
+	/// Current bodypart brute damage
 	var/brute_dam = 0
 	/// Curent bodypart burn damage
 	var/burn_dam = 0
@@ -237,6 +239,7 @@
 
 	var/mob/living/carbon/human/organ_owner = owner	// we need to have a reference since its nullified in parent proc
 
+	overflow_damage = 0
 	remove_splint(silent = TRUE)
 	remove_all_embedded_objects()
 	remove_tourniquet()
@@ -298,6 +301,7 @@
  * * sharp - Sharpness of the weapon.
  * * used_weapon - Item that is attacking [src].
  * * forbidden_limbs - Mostly for local usage, required to properly spread incoming damage. Proc will ignore any owner's bodyparts in this list.
+ * * transferred - Damage carried from another bodypart does not count as a direct hit for crushing.
  * * forced - "Force" exactly the damage dealt. This means it skips any damage modifiers. Also will not apply fractures or internal bleedings.
  * * updating_health - If TRUE calls update health on success.
  * * silent - If TRUE will not spam red messages in chat.
@@ -314,6 +318,7 @@
 	forced = FALSE,
 	updating_health = TRUE,
 	silent = FALSE,
+	transferred = FALSE,
 )
 	if(owner && HAS_TRAIT(owner, TRAIT_GODMODE))
 		return FALSE
@@ -405,6 +410,8 @@
 				// How much burn damage is left to inflict
 				burn = max(0, burn - remaining_health)
 
+		if(!transferred)
+			overflow_damage += brute + burn
 		// If there are still hurties to dispense
 		if(burn || brute)
 			// List organs we can pass it to
@@ -439,7 +446,7 @@
 				// And pass the pain around
 				var/obj/item/organ/external/picked_part = pick(possible_points)
 				// If the damage was reduced before, don't reduce it again
-				picked_part.external_receive_damage(brute, burn, blocked, sharp, used_weapon, forbidden_limbs, TRUE, FALSE, silent)
+				picked_part.external_receive_damage(brute, burn, blocked, sharp, used_weapon, forbidden_limbs, TRUE, FALSE, silent, transferred = TRUE)
 
 			// We've ensured all damage to the mob is retained, now let's drop it, if necessary
 			var/limb_dropped = FALSE
@@ -511,6 +518,8 @@
 
 	brute_dam = max(round(brute_dam - brute, DAMAGE_PRECISION), 0)
 	burn_dam  = max(round(burn_dam - burn, DAMAGE_PRECISION), 0)
+	if(brute_dam + burn_dam < max_damage)
+		overflow_damage = 0
 	if(brute_dam == brute_was && burn_dam == burn_was)
 		updating_health = FALSE
 
@@ -581,6 +590,7 @@
 This function completely restores a damaged organ to perfect condition.
 */
 /obj/item/organ/external/rejuvenate()
+	overflow_damage = 0
 	damage_state = "00"
 	surgeryize()
 	heal_status_wounds(ALL)
@@ -831,7 +841,7 @@ Note that amputating the affected organ does in fact remove the infection from t
 			for(var/obj/item/organ/external/childpart as anything in children) //Factor in the children's brute and burn into how much will transfer
 				total_brute += childpart.brute_dam
 				total_burn += childpart.burn_dam
-			parent.external_receive_damage(total_brute, total_burn, forced = TRUE, updating_health = FALSE, silent = silent) //Transfer the full damage to the parent, bypass limb damage reduction.
+			parent.external_receive_damage(total_brute, total_burn, forced = TRUE, updating_health = FALSE, silent = silent, transferred = TRUE) //Transfer the full damage to the parent, bypass limb damage reduction.
 		parent = null
 		setDir(SOUTH)
 

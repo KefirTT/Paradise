@@ -544,7 +544,17 @@ GLOBAL_DATUM_INIT(fire_overlay, /mutable_appearance, mutable_appearance('icons/g
 	if(!user)
 		return
 
-	if((resistance_flags & ON_FIRE) && !pickupfireoverride)
+	var/obj/item/modular_mech_part/arm
+	if(isturf(loc) || (isstorage(loc) && loc == user.s_active) || istype(loc, /obj/item/modular_mech_part))
+		arm = user.active_mech_arm()
+	if(arm && !arm.can_receive(src, user))
+		return FALSE
+	if(arm && ((resistance_flags & ON_FIRE) || acid_level > 20))
+		arm.take_damage(5, BURN)
+		if(resistance_flags & ON_FIRE)
+			return FALSE
+
+	if(!arm && (resistance_flags & ON_FIRE) && !pickupfireoverride)
 		var/mob/living/carbon/human/H = user
 		if(istype(H))
 			if(H.gloves && (H.gloves.max_heat_protection_temperature > 360))
@@ -559,7 +569,7 @@ GLOBAL_DATUM_INIT(fire_overlay, /mutable_appearance, mutable_appearance('icons/g
 		else
 			extinguish()
 
-	if(acid_level > 20 && !ismob(loc))	// so we can still remove the clothes on us that have acid.
+	if(!arm && acid_level > 20 && !ismob(loc))	// so we can still remove the clothes on us that have acid.
 		var/mob/living/carbon/human/H = user
 		if(istype(H))
 			if(!H.gloves || (!(H.gloves.resistance_flags & (UNACIDABLE|ACID_PROOF))))
@@ -576,6 +586,14 @@ GLOBAL_DATUM_INIT(fire_overlay, /mutable_appearance, mutable_appearance('icons/g
 		return
 
 	. = pickup(user)
+	if(arm)
+		if(!. || QDELETED(src))
+			return FALSE
+		if(arm.can_receive(src, user))
+			return arm.hold_item(src)
+		if(isturf(loc))
+			item_flags &= ~IN_INVENTORY
+		return FALSE
 
 	if(. && !user.put_in_active_hand(src, ignore_anim = FALSE))
 		user.drop_item_ground(src)
@@ -824,7 +842,6 @@ GLOBAL_DATUM_INIT(fire_overlay, /mutable_appearance, mutable_appearance('icons/g
 
 	if(!initial && !(item_flags & ABSTRACT))
 		var/equip_sound = get_equip_sound()
-		var/pickup_sound = get_pickup_sound()
 		if(equip_sound && !user.is_general_slot(slot))
 			var/chosen_sound = equip_sound
 			if(islist(equip_sound) && length(equip_sound))
@@ -832,16 +849,18 @@ GLOBAL_DATUM_INIT(fire_overlay, /mutable_appearance, mutable_appearance('icons/g
 			playsound(src, chosen_sound, EQUIP_SOUND_VOLUME, channel = CHANNEL_INTERACTION_SOUNDS, ignore_walls = FALSE)
 		else if(slot & ITEM_SLOT_POCKETS)
 			playsound(src, 'sound/items/handling/equip/generic_equip3.ogg', EQUIP_SOUND_VOLUME, channel = CHANNEL_INTERACTION_SOUNDS, ignore_walls = FALSE)
-		else if(pickup_sound && (slot & ITEM_SLOT_HANDS))
-			var/chosen_sound = pickup_sound
-			if(islist(pickup_sound) && length(pickup_sound))
-				chosen_sound = pick(pickup_sound)
-			playsound(src, chosen_sound, PICKUP_SOUND_VOLUME, channel = CHANNEL_INTERACTION_SOUNDS, ignore_walls = FALSE)
+		else if(slot & ITEM_SLOT_HANDS)
+			play_pickup_sound()
 
 	user.update_equipment_speed_mods()
 	SEND_SIGNAL(src, COMSIG_ITEM_EQUIPPED, user, slot)
 	SEND_SIGNAL(user, COMSIG_MOB_EQUIPPED_ITEM, src, slot)
 	return TRUE
+
+/obj/item/proc/play_pickup_sound()
+	var/sound = get_pickup_sound()
+	if(sound)
+		playsound(src, islist(sound) ? pick(sound) : sound, PICKUP_SOUND_VOLUME, channel = CHANNEL_INTERACTION_SOUNDS, ignore_walls = FALSE)
 
 /// Gives one of our item actions to a mob, when equipped to a certain slot
 /obj/item/proc/give_item_action(datum/action/action, mob/to_who, slot)
@@ -885,7 +904,9 @@ GLOBAL_DATUM_INIT(fire_overlay, /mutable_appearance, mutable_appearance('icons/g
  * You can easily overriride it for different behavior on other items.
  */
 /obj/item/proc/run_drop_held_item(mob/user)
-	user.drop_from_active_hand()
+	if(istype(loc, /obj/item/modular_mech_part) && user.active_mech_arm() == loc)
+		return user.drop_item_ground(src)
+	return user.drop_from_active_hand()
 
 /**
 * Puts item into best inventory slot.
@@ -1115,10 +1136,10 @@ GAME_VERB_SRC(/obj/item, verb_pickup, oview(1), "Pick up", VERB_CATEGORY_HIDDEN)
 	else
 		playsound(src, get_drop_sound(), YEET_SOUND_VOLUME, ignore_walls = FALSE)
 
-/obj/item/throw_at(atom/target, range, speed, mob/thrower, spin = TRUE, diagonals_first = FALSE, datum/callback/callback, force, dodgeable)
+/obj/item/throw_at(atom/target, range, speed, mob/thrower, spin = TRUE, diagonals_first = FALSE, datum/callback/callback, force, dodgeable, block_movement = TRUE, mech_throw = FALSE)
 	thrownby = thrower?.UID()
 	callback = CALLBACK(src, PROC_REF(after_throw), callback) //replace their callback with our own
-	. = ..(target, range, speed, thrower, spin, diagonals_first, callback, force, dodgeable)
+	. = ..(target, range, speed, thrower, spin, diagonals_first, callback, force, dodgeable, block_movement, mech_throw)
 
 /obj/item/proc/after_throw(datum/callback/callback)
 	if(callback) //call the original callback
@@ -1501,7 +1522,11 @@ GAME_VERB_SRC(/obj/item, verb_pickup, oview(1), "Pick up", VERB_CATEGORY_HIDDEN)
 /obj/item/proc/select_skin(new_skin)
 	return
 
-/obj/item/proc/get_final_force(mob/attacker)
+/obj/item/proc/get_final_force(mob/attacker, atom/target)
+	var/obj/item/modular_mech_part/arm = loc
+	if(istype(arm) && attacker?.active_mech_arm() == arm)
+		var/arm_force = force + ((damtype == BRUTE && force) ? arm.arm_profile.strength.melee_damage_delta : 0)
+		return target ? target.mech_object_damage(arm_force) : arm_force
 	var/delta = 0
 	var/list/deltas = list()
 	SEND_SIGNAL(attacker, COMSIG_GET_MELEE_DAMAGE_DELTAS, deltas, src)

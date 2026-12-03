@@ -487,7 +487,8 @@ GAME_VERB_CONTEXT(/mob, examinate, "Осмотреть", VERB_NO_DESCRIPTION, VE
 	if(href_list["run_examinate"])
 		var/atom/examined_atom = locateUID(href_list["run_examinate"])
 		//run_examinate only early returns this check for turfs for some reason.
-		if(examined_atom in view(client ? client.view : world.view, src))
+		var/atom/visible_atom = is_exposed_mech_pilot(examined_atom, src) ? examined_atom.loc : examined_atom
+		if(visible_atom in view(client ? client.view : world.view, src))
 			run_examinate(examined_atom, force_examinate_more = TRUE)
 
 /mob/proc/blind_examine_check(atom/examined_thing)

@@ -178,7 +178,7 @@
 			to_chat(user, span_notice("Nothing happens."))
 
 /obj/machinery/portable_atmospherics/proceed_attack_results(obj/item/item, mob/living/user, params, def_zone)
-	if(item.get_final_force(user) < 10 && !(stat & BROKEN))
+	if(item.get_final_force(user, src) < 10 && !(stat & BROKEN))
 		user.visible_message(
 			span_warning("[user] gently pokes [src] with [item]."),
 			span_warning("You gently poke [src] with [item]."),

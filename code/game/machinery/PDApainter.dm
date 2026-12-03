@@ -192,7 +192,7 @@
 /obj/machinery/pdapainter/proc/insert_pda()
 	if(!storedpda) // PDA is NOT in the machine.
 		if(ishuman(usr))
-			var/obj/item/pda/P = usr.get_active_hand()
+			var/obj/item/pda/P = usr.get_interaction_item()
 
 			if(istype(P)) // If it is really PDA.
 				if(usr.drop_transfer_item_to_loc(P, src))
@@ -220,7 +220,7 @@
 	if(storedpda) // PDA is in machine.
 		if(ishuman(usr))
 			storedpda.forceMove(get_turf(src))
-			if(!usr.get_active_hand() && Adjacent(usr))
+			if(!usr.get_interaction_item() && Adjacent(usr))
 				storedpda.forceMove_turf()
 				usr.put_in_hands(storedpda, ignore_anim = FALSE)
 			storedpda = null

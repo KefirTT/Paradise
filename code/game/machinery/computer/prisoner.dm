@@ -130,7 +130,7 @@
 				ui.user.put_in_hands(inserted_id, ignore_anim = FALSE)
 				inserted_id_uid = null
 				return
-			var/obj/item/card/id/prisoner/card = user.get_active_hand()
+			var/obj/item/card/id/prisoner/card = user.get_interaction_item()
 			if(istype(card) && user.drop_transfer_item_to_loc(card, src))
 				inserted_id_uid = card.UID()
 			else

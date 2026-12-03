@@ -11,6 +11,10 @@
 	if(!usr || !over)
 		return
 
+	var/obj/structure/modular_mech/body = usr.loc
+	if(istype(body) && body.pilot == usr)
+		if(!body.permits_pilot_action(src) || !body.permits_pilot_action(over))
+			return
 	var/client/usr_client = GET_CLIENT(usr)
 	var/proximity_check = usr_client.check_drag_proximity(src, over, src_location, over_location, src_control, over_control, params)
 	if(proximity_check)

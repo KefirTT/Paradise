@@ -503,7 +503,7 @@ GLOBAL_LIST_INIT(wcCommon, pick(list("#379963", "#0d8395", "#58b5c3", "#49e46e",
 
 /obj/structure/window/hit_by_thrown_mob(mob/living/throwned_mob, datum/thrownthing/throwingdatum, damage, mob_hurt, self_hurt)
 	var/shattered = FALSE
-	if(damage * 2 >= obj_integrity && shardtype && !mob_hurt)
+	if(throw_impact_damage(damage * 2, throwingdatum) >= obj_integrity && shardtype && !mob_hurt)
 		shattered = TRUE
 		var/obj/item/item = new shardtype(loc)
 		item.color = color
@@ -521,11 +521,11 @@ GLOBAL_LIST_INIT(wcCommon, pick(list("#379963", "#0d8395", "#58b5c3", "#49e46e",
 			qdel(grille) //We don't want the grille to block the way, we want rule of cool of throwing people into space!
 
 	if(!self_hurt)
-		take_damage(damage * 2, BRUTE) //Makes windows more vunerable to being thrown so they'll actually shatter in a reasonable ammount of time.
+		take_damage(throw_impact_damage(damage * 2, throwingdatum), BRUTE) //Makes windows more vunerable to being thrown so they'll actually shatter in a reasonable ammount of time.
 		self_hurt = TRUE
 	..()
 	if(shattered)
-		throwned_mob.throw_at(throwingdatum.initial_target, throwingdatum.maxrange - 1, throwingdatum.speed - 1) //Annnnnnnd yeet them into space, but slower, now that everything is dealt with
+		throwned_mob.throw_at(throwingdatum.initial_target, throwingdatum.maxrange - 1, throwingdatum.speed - 1, mech_throw = throwingdatum.mech_throw) //Annnnnnnd yeet them into space, but slower, now that everything is dealt with
 
 /obj/structure/window/get_explosion_block()
 	return reinf && fulltile ? real_explosion_block : 0

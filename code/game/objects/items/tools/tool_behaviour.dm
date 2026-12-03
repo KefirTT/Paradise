@@ -25,6 +25,9 @@
 	play_tool_sound(target, volume)
 
 	if(delay)
+		if(istype(loc, /obj/item/modular_mech_part) && user.active_mech_arm() == loc)
+			var/obj/item/modular_mech_part/arm = loc
+			extra_checks = CALLBACK(arm, TYPE_PROC_REF(/obj/item/modular_mech_part, can_continue_tool_use), src, user, target, extra_checks)
 		/// Create a callback with checks that would be called every tick by do_after.
 		var/datum/callback/tool_check = CALLBACK(src, PROC_REF(tool_check_callback), user, target, amount, extra_checks)
 

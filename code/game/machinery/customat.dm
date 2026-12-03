@@ -547,7 +547,7 @@
 	if(ishuman(user))
 		account = get_card_account(user)
 		var/mob/living/carbon/human/H = user
-		var/obj/item/stack/spacecash/S = H.get_active_hand()
+		var/obj/item/stack/spacecash/S = H.get_interaction_item()
 		if(istype(S))
 			data["userMoney"] = S.amount
 			data["guestNotice"] = "Принимаем наличные. У вас есть: [S.amount] кредит[DECL_0_A_OV(S.amount)]."
@@ -634,8 +634,8 @@
 			currently_vending = product
 			var/paid = FALSE
 
-			if(is_cash(usr.get_active_hand()))
-				var/obj/item/stack/spacecash/S = usr.get_active_hand()
+			if(is_cash(usr.get_interaction_item()))
+				var/obj/item/stack/spacecash/S = usr.get_interaction_item()
 				paid = FALSE
 				var/left = currently_vending.price
 				for(var/ind = 1; ind <= length(canister.linked_accounts); ++ind)

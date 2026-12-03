@@ -21,6 +21,10 @@
 	Otherwise pretty standard.
 */
 /mob/living/carbon/human/OnUnarmedAttack(atom/A, proximity_flag, list/modifiers)
+	if(isturf(A) || isturf(A?.loc) || is_exposed_mech_pilot(A, src) || (s_active && A.loc == s_active) || istype(A.loc, /obj/item/modular_mech_part))
+		var/obj/item/modular_mech_part/arm = active_mech_arm()
+		if(arm)
+			return A.mech_attack_hand(src, arm)
 	// Special glove functions:
 	// If the gloves do anything, have them return 1 to stop
 	// normal attack_hand() here.

@@ -1,6 +1,8 @@
 /datum/armor_hit
 	var/damage
 	var/blocked = 0
+	/// Set by object armor when a kinetic hit passes through the plate.
+	var/penetrated = FALSE
 
 /datum/armor_hit/proc/remaining_damage()
 	return damage * (1 - blocked / 100)

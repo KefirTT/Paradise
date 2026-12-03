@@ -462,7 +462,9 @@ GAME_VERB_HIDDEN(/mob, quick_equip, "quick-equip")
 	if(isnull(newloc))
 		return FALSE
 
-	. = do_unEquip(I, force, drop_location(), FALSE, invdrop, silent)
+	var/atom/movable/origin = I?.hand_interaction_origin(src) || src
+	var/atom/destination = origin == src ? drop_location() : get_turf(origin)
+	. = do_unEquip(I, force, destination, FALSE, invdrop, silent)
 
 	if(!. || !I)
 		return
@@ -485,7 +487,9 @@ GAME_VERB_HIDDEN(/mob, quick_equip, "quick-equip")
 */
 /mob/proc/drop_item_ground(obj/item/I, force = FALSE, invdrop = TRUE, silent = FALSE, ignore_pixel_shift = FALSE)
 
-	. = do_unEquip(I, force, drop_location(), FALSE, invdrop, silent)
+	var/atom/movable/origin = I?.hand_interaction_origin(src) || src
+	var/atom/destination = origin == src ? drop_location() : get_turf(origin)
+	. = do_unEquip(I, force, destination, FALSE, invdrop, silent)
 
 	if(!. || !I) //ensure the item exists and that it was dropped properly.
 		return
@@ -505,8 +509,8 @@ GAME_VERB_HIDDEN(/mob, quick_equip, "quick-equip")
 
 	I.pixel_x = shift_x
 	I.pixel_y = shift_y
-	I.do_drop_animation(src)
-	I.dir = dir
+	I.do_drop_animation(origin)
+	I.dir = origin.dir
 
 /**
  * For when the item will be immediately placed in a loc other than the ground.

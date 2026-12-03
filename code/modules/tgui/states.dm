@@ -116,11 +116,11 @@
  *
  * return UI_state The state of the UI.
  */
-/mob/living/proc/shared_living_ui_distance(atom/movable/src_object, viewcheck = TRUE)
+/mob/living/proc/shared_living_ui_distance(atom/movable/src_object, viewcheck = TRUE, atom/origin = src)
 	// If the object is obscured, close it.
-	if(viewcheck && !(src_object in view(src)))
+	if(viewcheck && !(src_object in view(origin)))
 		return UI_CLOSE
-	var/dist = get_dist(src_object, src)
+	var/dist = get_dist(src_object, origin)
 	// Open and interact if 1-0 tiles away.
 	if(dist <= 1)
 		return UI_INTERACTIVE
@@ -133,7 +133,16 @@
 	// Otherwise, we got nothing.
 	return UI_CLOSE
 
-/mob/living/carbon/human/shared_living_ui_distance(atom/movable/src_object, viewcheck)
+/mob/living/carbon/human/shared_living_ui_distance(atom/movable/src_object, viewcheck, atom/origin = src)
+	if(istype(loc, /obj/structure/modular_mech) && (isturf(src_object?.loc) || istype(src_object?.loc, /obj/item/modular_mech_part)))
+		var/obj/item/modular_mech_part/arm = active_mech_arm()
+		var/obj/structure/modular_mech/body = loc
+		if(arm && body.boards[/obj/item/modular_mech_board] && body.available_charge())
+			if(src_object.loc == arm || (body.in_front_arc(src_object) && body.Adjacent(src_object)))
+				return UI_INTERACTIVE
+		if(!body.through_open_hatch(src_object) || istype(get_active_hand(), /obj/item/mech_hand_controller))
+			return UI_CLOSE
+		return ..(src_object, viewcheck, body)
 	if(HAS_TRAIT(src, TRAIT_TELEKINESIS) && (get_dist(src, src_object) <= 2))
 		return UI_INTERACTIVE
 	if(ismecha(loc))

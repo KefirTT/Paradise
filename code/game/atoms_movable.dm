@@ -428,7 +428,7 @@
  * If z_allowed is TRUE, the z level of the pulling will be ignored.This is to allow things to be dragged up and down stairs.
  */
 /atom/movable/proc/check_pulling(only_pulling = FALSE, z_allowed = FALSE)
-	if(pulling)
+	if(pulling && ((isturf(loc) && isturf(pulling.loc)) || !is_cockpit_pull(src, pulling)))
 		var/is_force_grasp = HAS_TRAIT(pulling, TRAIT_FORCE_GRASPED)
 		if((!is_force_grasp && get_dist(src, pulling) > 1) || (is_force_grasp && get_dist(src, pulling) > FORCE_GRAB_MAX_DISTANCE) || (z != pulling.z && !z_allowed))
 			stop_pulling()
@@ -441,6 +441,8 @@
 			stop_pulling()
 	if(!only_pulling && pulledby && moving_diagonally != FIRST_DIAG_STEP)
 		var/dist = get_dist(src, pulledby)
+		if((!isturf(loc) || !isturf(pulledby.loc)) && is_cockpit_pull(pulledby, src))
+			return
 		var/too_far = FALSE
 		if(HAS_TRAIT(src, TRAIT_FORCE_GRASPED))
 			if(dist > FORCE_GRAB_MAX_DISTANCE)
@@ -453,7 +455,7 @@
 			pulledby.stop_pulling()
 
 /atom/movable/proc/can_be_pulled(atom/movable/puller, grab_state, force, supress_message)
-	if(src == puller || !isturf(loc))
+	if(src == puller || (!isturf(loc) && !can_grab_seated_pilot(src, puller)))
 		return FALSE
 	if(SEND_SIGNAL(src, COMSIG_ATOM_CAN_BE_PULLED, puller) & COMSIG_ATOM_CANT_PULL)
 		return FALSE
@@ -883,6 +885,12 @@
 		. = TRUE
 		if(QDELETED(bumped_atom))
 			return .
+	// Let doors run their normal pilot ID and lock checks for a driven modular mech.
+	if(istype(src, /obj/structure/modular_mech) && istype(bumped_atom, /obj/machinery/door))
+		var/obj/structure/modular_mech/body = src
+		if(body.driving && body.pilot)
+			bumped_atom.Bumped(body.pilot)
+			return .
 	bumped_atom.Bumped(src)
 
 /// Sets the currently_z_moving variable to a new value. Used to allow some zMovement sources to have precedence over others.
@@ -916,7 +924,9 @@
 	if(destination)
 		///zMove already handles whether a pull from another movable should be broken.
 		if(pulledby && !currently_z_moving)
-			pulledby.stop_pulling()
+			var/extracted_by_grab = !isturf(oldloc) && pulledby.grab_state >= GRAB_NECK && can_grab_seated_pilot(src, pulledby) && (destination == get_turf(pulledby) || (destination == get_turf(oldloc) && istype(pulledby.loc, /obj/structure/modular_mech)))
+			if(!extracted_by_grab)
+				pulledby.stop_pulling()
 
 		var/same_loc = oldloc == destination
 		var/area/old_area = get_area(oldloc)
@@ -1339,7 +1349,7 @@
 		step(src, AM.dir)
 	..()
 
-/atom/movable/proc/throw_at(atom/target, range, speed, mob/thrower, spin = TRUE, diagonals_first = FALSE, datum/callback/callback, force = INFINITY, dodgeable = TRUE, block_movement = TRUE)
+/atom/movable/proc/throw_at(atom/target, range, speed, mob/thrower, spin = TRUE, diagonals_first = FALSE, datum/callback/callback, force = INFINITY, dodgeable = TRUE, block_movement = TRUE, mech_throw = FALSE)
 	if(throwing || !target || HAS_TRAIT(src, TRAIT_NODROP) || speed <= 0)
 		return FALSE
 
@@ -1372,6 +1382,7 @@
 				return //no throw speed, the user was moving too fast.
 
 	var/datum/thrownthing/thrown_thing = new(src, target, get_dir(src, target), range, speed, thrower, diagonals_first, force, callback, istype(thrower) ? thrower.zone_selected : FALSE, dodgeable, block_movement)
+	thrown_thing.mech_throw = mech_throw
 
 	var/dist_x = abs(target.x - src.x)
 	var/dist_y = abs(target.y - src.y)
@@ -1505,7 +1516,7 @@
 	var/pixel_y_diff = 0
 	var/turn_dir = 1
 
-	var/direction = get_dir(src, attacked_atom)
+	var/direction = get_dir(get_turf(src), get_turf(attacked_atom))
 	if(direction & NORTH)
 		pixel_y_diff = 8
 		turn_dir = prob(50) ? -1 : 1
@@ -1528,20 +1539,24 @@
 	var/image/attack_image
 	// we will register on turf to avoid image changes with attacked_atom transforms
 	var/turf/image_loc = get_turf(attacked_atom)
+	var/impact_layer = attacked_atom.layer + 0.1
+	var/obj/structure/modular_mech/cabin = attacked_atom.loc
+	if(istype(cabin) && cabin.pilot == attacked_atom)
+		impact_layer = cabin.layer + 0.1
 	if(visual_effect_icon)
-		attack_image = image('icons/effects/effects.dmi', image_loc, visual_effect_icon, attacked_atom.layer + 0.1)
+		attack_image = image('icons/effects/effects.dmi', image_loc, visual_effect_icon, impact_layer)
 		if(ismob(src) && ismob(attacked_atom))
 			var/mob/attacker = src
 			attack_image.color = attacker.a_intent == INTENT_HARM ? "#ff0000" : "#ffffff"
 	else if(used_item)
-		attack_image = image(icon = used_item, loc = image_loc, layer = attacked_atom.layer + 0.1)
+		attack_image = image(icon = used_item, loc = image_loc, layer = impact_layer)
 		// Scale the icon.
 		attack_image.transform *= 0.4
 		// The icon should not rotate.
 		attack_image.appearance_flags = APPEARANCE_UI
 
 		// Set the direction of the icon animation.
-		var/direction = get_dir(src, attacked_atom)
+		var/direction = get_dir(get_turf(src), get_turf(attacked_atom))
 		if(direction & NORTH)
 			attack_image.pixel_z = -12
 		else if(direction & SOUTH)
@@ -1563,7 +1578,13 @@
 
 	// Who can see the attack?
 	var/list/viewing = list()
-	for(var/mob/viewer in viewers(attacked_atom))
+	var/list/witnesses = viewers(image_loc)
+	if(istype(cabin) && cabin.pilot == attacked_atom)
+		witnesses |= cabin.pilot
+	var/obj/structure/modular_mech/attacking_cabin = istype(src, /obj/structure/modular_mech) ? src : loc
+	if(istype(attacking_cabin) && attacking_cabin.pilot)
+		witnesses |= attacking_cabin.pilot
+	for(var/mob/viewer in witnesses)
 		if(viewer.client && (viewer.client.prefs.toggles2 & PREFTOGGLE_2_ITEMATTACK))
 			viewing += viewer.client
 

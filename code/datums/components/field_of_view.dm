@@ -13,6 +13,7 @@ GLOBAL_VAR_INIT(active_fov_viewers, 0)
 	return TRUE
 
 /datum/component/field_of_view
+	var/black_fov_enabled
 	var/blind_angle
 	var/client/viewer
 	var/atom/movable/screen/fov_mask_master/mask_master
@@ -68,6 +69,7 @@ GLOBAL_VAR_INIT(active_fov_viewers, 0)
 	if(blind_angle != degrees)
 		blind_angle = degrees
 		mask.set_blind_angle(degrees)
+	black_fov_enabled = black_fov
 	var/normal_alpha = degrees == 270 ? 74 : initial(shadow.alpha)
 	shadow.alpha = black_fov ? 204 : normal_alpha
 	return COMPONENT_FOV_HANDLED
@@ -96,7 +98,9 @@ GLOBAL_VAR_INIT(active_fov_viewers, 0)
 	SIGNAL_HANDLER
 	var/mob/living/owner = parent
 	var/datum/plane_master_group/group = owner.hud_used?.get_plane_group(PLANE_GROUP_MAIN)
-	if(!viewer || viewer.eye != owner || !group)
+	var/obj/structure/modular_mech/cabin = owner.loc
+	var/using_cabin_view = istype(cabin) && cabin.pilot == owner && viewer?.eye == cabin
+	if(!viewer || (viewer.eye != owner && !using_cabin_view) || !group)
 		hide_cone()
 		return
 	if(group != filtered_group)
@@ -193,9 +197,10 @@ GLOBAL_VAR_INIT(active_fov_viewers, 0)
 
 /datum/component/field_of_view/proc/on_sound_cue(mob/living/listener, turf/origin)
 	SIGNAL_HANDLER
-	if(listener.stat != CONSCIOUS || HAS_TRAIT(listener, TRAIT_DEAF) || get_dist(listener, origin) <= 1)
+	var/turf/position = get_turf(listener)
+	if(!position || listener.stat != CONSCIOUS || HAS_TRAIT(listener, TRAIT_DEAF) || get_dist(position, origin) <= 1)
 		return NONE
-	var/angle_from_front = abs(closer_angle_difference(dir2angle(mask.dir), get_angle(listener, origin)))
+	var/angle_from_front = abs(closer_angle_difference(dir2angle(mask.dir), delta_to_angle(origin.x - position.x, origin.y - position.y)))
 	if(angle_from_front >= (360 - blind_angle) / 2)
 		return COMPONENT_SHOW_FOV_CUE
 	return NONE

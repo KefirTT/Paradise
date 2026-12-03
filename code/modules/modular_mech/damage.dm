@@ -1,8 +1,39 @@
 /// The projectile's incoming direction points from the chassis toward the shooter.
 /obj/structure/modular_mech/proc/projectile_target(zone, incoming_dir)
-	var/from_front = (incoming_dir & dir) != 0
-	if(hatch_open && from_front)
+	if(hatch_open && frontal_hit(incoming_dir))
 		return pilot || src
+	return part_at_zone(zone) || src
+
+/obj/structure/modular_mech/proc/frontal_hit(incoming_dir)
+	return incoming_dir && angle_in_hatch(dir2angle(incoming_dir))
+
+/obj/structure/modular_mech/proceed_attack_results(obj/item/item, mob/living/user, list/modifiers, def_zone)
+	var/incoming = direction_from_source(item.hand_interaction_origin(user))
+	var/atom/movable/target = projectile_target(user.zone_selected, incoming)
+	if(target != src)
+		return target.proceed_attack_results(item, user, modifiers, user.zone_selected)
+	return ..(item, user, modifiers, def_zone, incoming)
+
+/obj/structure/modular_mech/proc/direction_from_source(atom/source)
+	return in_front_arc(source) ? dir : turn(dir, 180)
+
+/obj/structure/modular_mech/hitby(atom/movable/AM, skipcatch, hitpush, blocked, datum/thrownthing/throwingdatum)
+	return ..(AM, skipcatch, hitpush, blocked, throwingdatum, direction_from_source(throwingdatum?.starting_turf || AM))
+
+/// Only fitted equipment is in the line of fire. The cockpit floor, rails and battery contents are separate.
+/obj/structure/modular_mech/proc/torso_internal_target(from_front)
+	var/list/modules = module_bay.contents.Copy()
+	for(var/path in boards)
+		modules += boards[path]
+	modules += rods
+	if(!length(modules))
+		return pilot
+	if(pilot && prob(from_front ? 80 : 20))
+		return pilot
+	return pick(modules)
+
+/obj/structure/modular_mech/proc/part_at_zone(zone)
+	RETURN_TYPE(/obj/item/modular_mech_part)
 	switch(zone)
 		if(BODY_ZONE_PRECISE_L_HAND)
 			zone = BODY_ZONE_L_ARM
@@ -14,54 +45,93 @@
 			zone = BODY_ZONE_R_LEG
 		if(BODY_ZONE_PRECISE_EYES, BODY_ZONE_PRECISE_MOUTH)
 			zone = BODY_ZONE_HEAD
-	var/obj/item/modular_mech_part/part = installed_part(zone)
-	if(part)
-		return part
-	if(plate_integrity <= 0 && prob(80))
-		if(from_front)
-			return pilot || src
-		if(length(boards))
-			return boards[pick(boards)]
-	return src
+	return installed_part(zone)
 
 /obj/structure/modular_mech/bullet_act(obj/projectile/projectile, def_zone)
 	def_zone = def_zone || projectile.def_zone || BODY_ZONE_CHEST
-	var/atom/target = projectile_target(def_zone, projectile_impact_direction(projectile))
+	var/incoming = projectile_impact_direction(projectile)
+	var/atom/target = projectile_target(def_zone, incoming)
 	if(target != src)
 		return target.bullet_act(projectile, def_zone)
-	return ..()
+	var/damage = projectile.damage_to_object(src)
+	var/from_front = frontal_hit(incoming)
+	var/plate_was_destroyed = module_bay.plate_integrity <= 0
+	if(hatch_open && from_front && !pilot)
+		take_damage(damage, projectile.damage_type, projectile.flag, FALSE, incoming, projectile.armour_penetration)
+	else if(plate_was_destroyed || module_bay.strike(damage, projectile.damage_type, projectile.flag, incoming, projectile.armour_penetration))
+		target = torso_internal_target(from_front)
+		if(ismob(target))
+			return target.bullet_act(projectile, def_zone)
+		if(isobj(target))
+			var/obj/module = target
+			module.take_damage(damage, projectile.damage_type, sound_effect = FALSE)
+	return ..(projectile, def_zone, TRUE)
 
 /obj/structure/modular_mech/projectile_impact_direction(obj/projectile/projectile)
 	if(isnull(projectile.Angle))
+		if(projectile.starting && projectile.starting != loc)
+			return direction_from_source(projectile.starting)
 		return ..()
-	return turn(angle2dir(projectile.Angle), 180)
+	var/incoming_angle = REVERSE_ANGLE(projectile.Angle)
+	return angle_in_hatch(incoming_angle) ? dir : turn(dir, 180)
 
 /obj/structure/modular_mech/take_damage(damage_amount, damage_type = BRUTE, damage_flag = "", sound_effect = TRUE, attack_dir, armour_penetration = 0)
-	var/damage = run_obj_armor(damage_amount, damage_type, damage_flag, attack_dir, armour_penetration)
+	var/before = module_bay.plate_integrity
 	if(sound_effect)
-		play_attack_sound(damage, damage_type, damage_flag)
-	if(!damage || plate_integrity <= 0)
-		return 0
-	if(hatch_open && !pilot && (dir & attack_dir))
-		damage *= 2
-	var/absorbed = min(plate_integrity, damage)
-	plate_integrity -= absorbed
-	return absorbed
+		play_attack_sound(damage_amount, damage_type, damage_flag)
+	var/from_front = frontal_hit(attack_dir)
+	if(hatch_open && from_front && !pilot && (damage_type == BRUTE || damage_type == BURN))
+		module_bay.plate_integrity = max(0, before - max(0, damage_amount) * 2)
+		return before - module_bay.plate_integrity
+	var/internal_damage = module_bay.strike(damage_amount, damage_type, damage_flag, attack_dir, armour_penetration)
+	if(internal_damage)
+		var/atom/target = torso_internal_target(from_front)
+		if(ismob(target) && damage_flag)
+			var/datum/armor_hit/hit = pilot.resolve_attack_armor(internal_damage, damage_type, BODY_ZONE_CHEST, damage_flag, armour_penetration)
+			pilot.apply_damage(hit.damage, damage_type, BODY_ZONE_CHEST, hit.blocked)
+		else if(ismob(target))
+			pilot.apply_damage(internal_damage, damage_type, BODY_ZONE_CHEST)
+		else if(isobj(target))
+			var/obj/module = target
+			module.take_damage(internal_damage, damage_type, sound_effect = FALSE)
+	return max(before - module_bay.plate_integrity, internal_damage)
+
+/obj/item/modular_mech_part/take_damage(damage_amount, damage_type = BRUTE, damage_flag = "", sound_effect = TRUE, attack_dir, armour_penetration = 0)
+	var/before = module_bay.plate_integrity
+	if(sound_effect)
+		play_attack_sound(damage_amount, damage_type, damage_flag)
+	var/damage = module_bay.strike(damage_amount, damage_type, damage_flag, attack_dir, armour_penetration)
+	var/plate_damage = before - module_bay.plate_integrity
+	if(damage)
+		if(length(module_bay.contents))
+			var/obj/module = pick(module_bay.contents)
+			module.take_damage(damage, damage_type, sound_effect = FALSE)
+		else
+			update_integrity(get_integrity() - damage, damage_flag)
+	return max(plate_damage, damage)
 
 /obj/structure/modular_mech/examine(mob/user)
 	. = ..()
-	. += span_notice("Бронепластина корпуса: [round(100 * plate_integrity / initial(plate_integrity))]%. Люк [hatch_open ? "открыт" : "закрыт"].")
+	. += span_notice("[module_bay.condition_text()] Люк [hatch_open ? "открыт" : "закрыт"].")
+	. += span_notice(hardware_summary())
 	for(var/obj/item/modular_mech_part/part in contents)
 		if(part.mount_stage != MECH_PART_STAGED)
-			. += span_notice("[DECLENT_RU_CAP(part, NOMINATIVE)]: [round(100 * part.get_integrity_percentage())]%.")
+			. += span_notice("[DECLENT_RU_CAP(part, NOMINATIVE)] — целостность [round(100 * part.get_integrity_percentage())]%. [part.module_bay.condition_text()]")
+
+/obj/item/modular_mech_part/examine(mob/user)
+	. = ..()
+	. += span_notice(module_bay.condition_text())
 
 /obj/item/modular_mech_part/on_update_integrity(old_value, new_value)
 	. = ..()
 	var/obj/structure/modular_mech/body = loc
-	if(istype(body) && !QDELETED(body))
+	if(mount_stage != MECH_PART_STAGED && istype(body) && !QDELETED(body))
 		body.check_support()
+		if(mount_slot == BODY_ZONE_HEAD)
+			body.update_pilot_view()
 
 /obj/item/modular_mech_part/Destroy()
+	QDEL_NULL(module_bay)
 	var/turf/ground = get_turf(src)
 	if(ground && !fixed_tool_type)
 		for(var/obj/item/held in contents)
