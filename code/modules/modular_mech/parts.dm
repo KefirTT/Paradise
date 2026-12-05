@@ -8,7 +8,8 @@
 	var/mount_slot = BODY_ZONE_L_ARM
 	var/series = "loader"
 	var/series_label = "промышленная"
-	var/mount_stage = MECH_PART_STAGED
+	var/mounted = FALSE
+	var/wired = FALSE
 	var/bay_type = /atom/movable/mech_module_bay/arm
 	var/atom/movable/mech_module_bay/module_bay
 	/// A tool built into a specialist arm stays with that arm.
@@ -52,7 +53,7 @@
 	return mount_slot == BODY_ZONE_L_LEG || mount_slot == BODY_ZONE_R_LEG
 
 /obj/item/modular_mech_part/proc/is_connected()
-	return mount_stage >= MECH_PART_WIRED
+	return mounted && wired
 
 /obj/item/modular_mech_part/proc/is_operational()
 	return is_connected() && (series == "spiderlegs" || get_integrity() > max_integrity * 0.25)

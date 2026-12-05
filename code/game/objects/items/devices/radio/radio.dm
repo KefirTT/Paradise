@@ -466,11 +466,12 @@ GLOBAL_LIST_INIT(default_pirate_channels, list(
 	// If we were to send to a channel we don't have, drop it.
 	return RADIO_CONNECTION_FAIL
 
-/obj/item/radio/talk_into(mob/living/M, list/message_pieces, channel, verbage = "говор%(ит,ят)%")
+/obj/item/radio/talk_into(atom/movable/speaker, list/message_pieces, channel, verbage = "говор%(ит,ят)%")
 	if(!on)
 		return FALSE // the device has to be on
 	//  Fix for permacell radios, but kinda eh about actually fixing them.
-	if(!M || !message_pieces)
+	var/mob/living/M = isliving(speaker) ? speaker : null
+	if(!message_pieces || (!M && (channel || !istype(speaker, /obj/structure/modular_mech))))
 		return FALSE
 
 	//  Uncommenting this. To the above comment:
@@ -478,10 +479,10 @@ GLOBAL_LIST_INIT(default_pirate_channels, list(
 	if(wires.is_cut(WIRE_RADIO_TRANSMIT)) // The device has to have all its wires and shit intact
 		return FALSE
 
-	if(!M.IsVocal()  || M.cannot_speak_loudly())
+	if(M && (!M.IsVocal() || M.cannot_speak_loudly()))
 		return FALSE
 
-	if(M.is_muzzled())
+	if(M?.is_muzzled())
 		var/obj/item/organ/internal/cyberimp/mouth/translator/translator = M.get_organ_slot(INTERNAL_ORGAN_SPEECH_TRANSLATOR)
 		if(translator) // you can't speak in radio with translator and gag
 			return FALSE
@@ -508,7 +509,7 @@ GLOBAL_LIST_INIT(default_pirate_channels, list(
 	var/datum/radio_frequency/connection = message_mode
 
 	// ||-- The mob's name identity --||
-	var/displayname = M.name	// grab the display name (name you get when you hover over someone's icon)
+	var/displayname = speaker.name
 	var/voicemask = 0 // the speaker is wearing a voice mask
 	var/jobname // the mob's "job"
 	var/rankname // the formatting to be used for the mob's job
@@ -580,8 +581,8 @@ GLOBAL_LIST_INIT(default_pirate_channels, list(
 	tcm.vmask = voicemask
 	tcm.needs_tcomms = requires_tcomms
 	tcm.connection = connection
-	tcm.vname = M.voice_name
-	tcm.sender = M
+	tcm.vname = M ? M.voice_name : speaker.name
+	tcm.sender = speaker
 	tcm.verbage = verbage
 	// Now put that through the stuff
 	var/handled = FALSE
@@ -610,7 +611,7 @@ GLOBAL_LIST_INIT(default_pirate_channels, list(
 	qdel(tcm) // Delete the message datum
 	return FALSE
 
-/obj/item/radio/hear_talk(mob/M as mob, list/message_pieces, verb = "говор%(ит,ят)%")
+/obj/item/radio/hear_talk(atom/movable/M, list/message_pieces, verb = "говор%(ит,ят)%")
 	. = ..()
 	if(!broadcasting)
 		return
@@ -665,13 +666,19 @@ GLOBAL_LIST_INIT(default_pirate_channels, list(
 
 /obj/item/radio/proc/send_announcement()
 	if(is_listening())
-		return get_hearers_in_view(canhear_range, src)
+		return filter_cabin_listeners(get_hearers_in_view(canhear_range, src))
 
 	return null
 
 
 /obj/item/radio/proc/deliver()
-	return get_hearers_in_LOS(canhear_range, src)
+	return filter_cabin_listeners(get_hearers_in_LOS(canhear_range, src))
+
+/obj/item/radio/proc/filter_cabin_listeners(list/listeners)
+	for(var/atom/listener as anything in listeners)
+		if(mech_speech_effect(src, listener) == MECH_SPEECH_BLOCKED)
+			listeners -= listener
+	return listeners
 
 /obj/item/radio/examine(mob/user)
 	. = ..()

@@ -3,6 +3,7 @@
 		/datum/action/innate/modular_mech/controller,
 		/datum/action/innate/modular_mech/controller/right,
 		/datum/action/innate/modular_mech/neural,
+		/datum/action/innate/modular_mech/console,
 		/datum/action/innate/modular_mech/hatch,
 		/datum/action/innate/modular_mech/leave,
 		/datum/action/innate/modular_mech/stand,
@@ -36,6 +37,14 @@
 
 /datum/action/innate/modular_mech/proc/perform(obj/structure/modular_mech/body, mob/living/carbon/human/user)
 	return
+
+/datum/action/innate/modular_mech/console
+	name = "Бортовой терминал"
+	desc = "Открыть приборы питания и органы управления кабины."
+	button_icon_state = "mech_view_stats"
+
+/datum/action/innate/modular_mech/console/perform(obj/structure/modular_mech/body, mob/living/carbon/human/user)
+	body.ui_interact(user)
 
 /datum/action/innate/modular_mech/neural
 	name = "Питание нейросвязи"
@@ -118,7 +127,7 @@
 	button_icon_state = "mech_overload_off"
 
 /datum/action/innate/modular_mech/stand/perform(obj/structure/modular_mech/body, mob/living/carbon/human/user)
-	if(body.fallen && body.can_rise() && body.send_neural_command(0) && do_after(user, 2 SECONDS, body) && body.can_control(user) && body.fallen && body.can_rise() && body.draw_power(2))
+	if(body.fallen && body.can_rise() && body.send_neural_command(0, MECH_LOAD_DRIVE) && do_after(user, 2 SECONDS, body) && body.can_control(user) && body.fallen && body.can_rise() && body.draw_power(2, MECH_LOAD_DRIVE))
 		body.describe_action("поднимается", "поднимаетесь", "на ноги")
 		body.fallen = FALSE
 		body.transform = matrix()
@@ -129,9 +138,19 @@
 	button_icon_state = "mech_internals_off"
 
 /datum/action/innate/modular_mech/magnets/perform(obj/structure/modular_mech/body, mob/living/carbon/human/user)
-	if(body.can_rise() && body.send_neural_command(0))
-		body.magnets_enabled = !body.magnets_enabled
-		body.balloon_alert(user, body.magnets_enabled ? "магниты включены" : "магниты выключены")
+	body.set_magnets(user, !body.magnets_enabled)
+
+/obj/structure/modular_mech/proc/set_magnets(mob/user, enabled)
+	var/obj/item/modular_mech_part/leg = installed_part(BODY_ZONE_L_LEG)
+	if(!can_control(user) || leg?.series != "loader")
+		return FALSE
+	if(magnets_enabled == enabled)
+		return TRUE
+	if(!can_rise() || !send_neural_command(0, MECH_LOAD_DRIVE))
+		return FALSE
+	magnets_enabled = enabled
+	balloon_alert(user, enabled ? "магниты включены" : "магниты выключены")
+	return TRUE
 
 /datum/action/innate/modular_mech/cargo
 	name = "Подобрать предмет в кабине"

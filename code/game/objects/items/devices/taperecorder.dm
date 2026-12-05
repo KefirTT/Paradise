@@ -280,7 +280,7 @@
 
 	stop(playback_override = TRUE)
 
-/obj/item/taperecorder/hear_talk(mob/living/M, list/message_pieces)
+/obj/item/taperecorder/hear_talk(atom/movable/speaker, list/message_pieces)
 	. = ..()
 	var/msg = multilingual_to_message(message_pieces)
 	if(!mytape || !recording)
@@ -290,14 +290,15 @@
 	mytape.timestamp += mytape.used_capacity
 	var/datum/tape_piece/piece = new()
 	piece.time = mytape.used_capacity
-	piece.speaker_name = M.name
+	piece.speaker_name = speaker.name
 	piece.message = msg
 	piece.message_verb = "says"
-	piece.tts_seed = M.tts_seed
+	piece.tts_seed = speaker.tts_seed
 
-	if(M.AmountStuttering())
+	var/mob/living/M = isliving(speaker) ? speaker : null
+	if(M?.AmountStuttering())
 		piece.message_verb = "stammers"
-	else if(!M.check_brain_for_complex_interactions())
+	else if(M && !M.check_brain_for_complex_interactions())
 		piece.message_verb = "gibbers"
 	else if(ending == "?")
 		piece.message_verb = "asks"

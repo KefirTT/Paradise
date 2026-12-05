@@ -221,7 +221,7 @@
 	var/windup = part ? "выкручивать [part.declent_ru(ACCUSATIVE)]" : "сжимать [target_name] в манипуляторе"
 	if(!grip_action(user, target, delay, user.grab_state, windup, strain = victim || part))
 		return FALSE
-	if(enemy && (QDELETED(part) || part.loc != enemy || part.mount_stage == MECH_PART_STAGED))
+	if(enemy && (QDELETED(part) || part.loc != enemy || !part.mounted))
 		return FALSE
 	user.do_attack_animation(target, no_effect = TRUE)
 	if(enemy)
@@ -258,7 +258,7 @@
 		return part_at_zone(zone)
 	var/list/candidates = list()
 	for(var/obj/item/modular_mech_part/part in contents)
-		if(part.mount_stage != MECH_PART_STAGED)
+		if(part.mounted)
 			candidates += part
 	return length(candidates) ? pick(candidates) : null
 

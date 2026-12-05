@@ -7,7 +7,7 @@ With `TTS_EFFECTS_URL` unset, nothing changes: DreamDaemon runs ffmpeg through t
 ## Requirements
 
 - Python 3.8 or newer, standard library only.
-- ffmpeg with the filters used in `code/game/sound/sound.dm` (`rubberband` is needed by `maskfilter`, `radio_maskfilter` and `old_vocoder`).
+- ffmpeg with the filters used in `code/game/sound/sound.dm` (`rubberband` is needed by `maskfilter`, `radio_maskfilter`, `mech_horn` and `old_vocoder`).
 - The service must run on the same host as DreamDaemon, as a user that can read and write each server's `sound/tts_cache` (usually the user DreamDaemon runs as).
 
 ## Run
@@ -47,7 +47,7 @@ TTS_EFFECTS_URL http://127.0.0.1:5005/main
 {"effect": "radio", "input": "sound/tts_cache/Seed/abc.ogg", "output": "sound/tts_cache/Seed/abc_radio.ogg"}
 ```
 
-Effects: `radio`, `robot`, `radio_robot`, `megaphone`, `megaphone_robot`, `maskfilter`, `radio_maskfilter`, `old_vocoder`.
+Effects: `radio`, `robot`, `radio_robot`, `megaphone`, `megaphone_robot`, `maskfilter`, `radio_maskfilter`, `mech_horn`, `old_vocoder`.
 
 The reply is `{"ok": true}` (HTTP 200) or `{"ok": false, "error": "<short>"}` (HTTP 4xx or 5xx).
 On any failure, or with no reply within 20 seconds, DreamDaemon logs it (`log_debug`) and falls back to the shell ffmpeg call for that file.

@@ -18,7 +18,7 @@
 	if(victim?.body_position == LYING_DOWN)
 		return stomp(user, victim, zone, leg)
 
-	if(!send_neural_command(2))
+	if(!send_neural_command(2, MECH_LOAD_DRIVE))
 		return FALSE
 	COOLDOWN_START(src, next_step, max(COOLDOWN_TIMELEFT(src, next_step), 1 SECONDS))
 	COOLDOWN_START(src, next_kick, 4 SECONDS)
@@ -56,7 +56,7 @@
 		if(!limb?.can_mech_crush())
 			return FALSE
 
-	if(!send_neural_command(0))
+	if(!send_neural_command(0, MECH_LOAD_DRIVE))
 		return FALSE
 	stomping = TRUE
 	describe_action("заносит", "заносите", "ногу над [victim.declent_ru(INSTRUMENTAL)]", victim, "Мех заносит над вами ногу!")
@@ -72,7 +72,7 @@
 		return FALSE
 	if(limb && (limb.owner != victim || !limb.can_mech_crush()))
 		return FALSE
-	if(!draw_power(2))
+	if(!draw_power(2, MECH_LOAD_DRIVE))
 		return FALSE
 	do_attack_animation(victim, no_effect = TRUE)
 	playsound(src, 'sound/mecha/modular/mech_punch_fast.ogg', 65, FALSE)

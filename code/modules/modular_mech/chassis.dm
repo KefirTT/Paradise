@@ -13,6 +13,8 @@
 	layer = ABOVE_MOB_LAYER
 	var/series = "loader"
 	var/series_label = "промышленный"
+	/// A failed frame permanently disconnects the electrical bus. The cabin remains accessible.
+	var/frame_destroyed = FALSE
 	var/accepts_head = TRUE
 	var/rod_slots = 2
 	var/rail_slots = 2
@@ -33,6 +35,8 @@
 	var/atom/movable/mech_module_bay/module_bay
 	var/list/boards = list()
 	var/neural_powered = FALSE
+	var/drive_enabled = TRUE
+	var/manipulators_enabled = TRUE
 	var/list/rods = list()
 	var/mob/living/carbon/human/pilot
 	/// The live mob sits between the chassis sprite and the outer armor.
@@ -110,10 +114,40 @@
 	rails.Cut()
 	return ..()
 
+/obj/structure/modular_mech/obj_destruction(damage_flag)
+	if(frame_destroyed)
+		return
+	frame_destroyed = TRUE
+	visible_message(span_danger("Каркас [declent_ru(GENITIVE)] разрушается. Мех обесточен!"))
+	set_neural_power(FALSE)
+	drive_enabled = FALSE
+	manipulators_enabled = FALSE
+	magnets_enabled = FALSE
+	SStgui.close_uis(src)
+	for(var/obj/item/module as anything in torso_components())
+		qdel(module)
+	for(var/obj/item/modular_mech_part/part in contents)
+		if(!part.mounted)
+			continue
+		for(var/obj/item/module in part.module_bay)
+			qdel(module)
+	check_support()
+	update_pilot_view()
+
+/obj/structure/modular_mech/repair_damage(amount)
+	if(frame_destroyed)
+		return 0
+	return ..()
+
+/obj/structure/modular_mech/examine_status(mob/user)
+	if(frame_destroyed)
+		return span_warning("Несущий каркас разрушен. Мех обесточен и ремонту не подлежит.")
+	return ..()
+
 /obj/structure/modular_mech/proc/installed_part(slot)
 	RETURN_TYPE(/obj/item/modular_mech_part)
 	for(var/obj/item/modular_mech_part/part in contents)
-		if(part.mount_stage != MECH_PART_STAGED && part.mount_slot == slot)
+		if(part.mounted && part.mount_slot == slot)
 			return part
 
 /obj/structure/modular_mech/update_icon_state()
@@ -157,7 +191,7 @@
 	return user && pilot == user && user.loc == src && !user.incapacitated && !(user.pulledby && user.pulledby.grab_state >= GRAB_AGGRESSIVE)
 
 /obj/structure/modular_mech/proc/can_drive(mob/user)
-	if(!can_control(user) || fallen || !isturf(loc) || !boards[/obj/item/modular_mech_board/drive] || !neural_ready())
+	if(!can_control(user) || fallen || !isturf(loc) || !actuator_enabled(MECH_LOAD_DRIVE) || !neural_ready())
 		return FALSE
 	if(!has_support())
 		check_support()
@@ -174,7 +208,7 @@
 	var/obj/item/modular_mech_part/left = installed_part(BODY_ZONE_L_LEG)
 	if(left.series == "tracks" && ISDIAGONALDIR(direction))
 		return FALSE
-	if(!send_neural_command(1))
+	if(!send_neural_command(1, MECH_LOAD_DRIVE))
 		check_support()
 		return FALSE
 	var/obj/item/modular_mech_part/right = installed_part(BODY_ZONE_R_LEG)
@@ -254,7 +288,7 @@
 	if(leg.series == "tracks" && ISDIAGONALDIR(direction))
 		return FALSE
 	var/facing = ISDIAGONALDIR(direction) ? EWCOMPONENT(direction) : direction
-	if(facing == dir || (leg.turn_delay && !COOLDOWN_FINISHED(src, next_step)) || !send_neural_command(1))
+	if(facing == dir || (leg.turn_delay && !COOLDOWN_FINISHED(src, next_step)) || !send_neural_command(1, MECH_LOAD_DRIVE))
 		return FALSE
 	if(!turn_chassis(facing))
 		return FALSE
@@ -327,10 +361,14 @@
 		var/obj/item/modular_mech_part/part = gone
 		if(grip_arm == part)
 			pilot?.stop_pulling()
-		part.mount_stage = MECH_PART_STAGED
+		part.mounted = FALSE
+		part.wired = FALSE
 	else if(is_installed_board(gone))
 		var/obj/item/modular_mech_board/board = gone
 		boards -= board.board_slot
+		if(board.board_slot == /obj/item/modular_mech_board)
+			for(var/obj/item/mech_large_module/reactor/reactor in module_bay)
+				reactor.set_running(FALSE)
 		if(board.board_slot == /obj/item/modular_mech_board || board.board_slot == /obj/item/modular_mech_board/neural)
 			set_neural_power(FALSE)
 		else if(board.board_slot == /obj/item/modular_mech_board/manipulation && grip_arm)
@@ -362,5 +400,5 @@
 		return FALSE
 	if(istype(item, /obj/item/modular_mech_part))
 		var/obj/item/modular_mech_part/part = item
-		return part.mount_stage == MECH_PART_STAGED
+		return !part.mounted
 	return TRUE

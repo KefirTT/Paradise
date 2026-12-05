@@ -5,7 +5,8 @@
 /obj/structure/modular_mech/proc/fit_preset()
 	for(var/part_type in preset_parts)
 		var/obj/item/modular_mech_part/part = new part_type(src)
-		part.mount_stage = MECH_PART_READY
+		part.mounted = TRUE
+		part.wired = TRUE
 	for(var/board_type in list(/obj/item/modular_mech_board, /obj/item/modular_mech_board/drive, /obj/item/modular_mech_board/manipulation, /obj/item/modular_mech_board/neural))
 		var/obj/item/modular_mech_board/board = new board_type(src)
 		boards[board.board_slot] = board

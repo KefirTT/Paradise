@@ -1,0 +1,139 @@
+.MechScaffold {
+	font:
+		14px/1.35 'Segoe UI',
+		sans-serif;
+	background: #101820;
+	color: #dfe7ec;
+	padding: 14px;
+	button {
+		font: inherit;
+		cursor: pointer;
+		border: 1px solid #4b626e;
+		color: inherit;
+		background: #1b2a33;
+	}
+	button:hover:enabled,
+	button:focus-visible {
+		border-color: #e6b86d;
+		background: #29363a;
+	}
+	button:disabled {
+		cursor: default;
+	}
+	img {
+		image-rendering: pixelated;
+	}
+	.scaffold-toolbar,
+	.scaffold-hand {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+	}
+	.scaffold-part small {
+		color: #aac0cd;
+	}
+	h1 {
+		margin: 4px 0;
+		font-size: 22px;
+	}
+	.scaffold-toolbar button {
+		padding: 7px 12px;
+	}
+	.scaffold-hand {
+		border-block: 1px solid #38505d;
+		margin: 10px 0;
+		padding: 8px 0;
+		color: #e4c790;
+	}
+	.scaffold-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-areas: '. head .' 'r_arm chest l_arm' 'r_leg . l_leg';
+		align-items: start;
+		gap: 8px;
+		background: linear-gradient(
+			90deg,
+			transparent 49.85%,
+			#273944 50%,
+			transparent 50.15%
+		);
+	}
+	.scaffold-socket {
+		border: 1px solid #425969;
+		background: #15232c;
+		min-width: 0;
+	}
+	.scaffold-socket.empty {
+		border-style: dashed;
+		color: #a8b8c0;
+	}
+	.scaffold-part {
+		width: 100%;
+		display: flex;
+		gap: 7px;
+		align-items: center;
+		text-align: left;
+		border: 0;
+		padding: 6px;
+	}
+	.scaffold-part strong,
+	.scaffold-part small {
+		display: block;
+	}
+	.scaffold-part-icon {
+		width: 64px;
+		height: 64px;
+		flex-shrink: 0;
+		display: grid;
+		place-items: center;
+		background: #101b23;
+	}
+	.scaffold-part-icon img {
+		width: 64px;
+		height: 64px;
+	}
+	.scaffold-readings {
+		padding: 5px 8px;
+		font-size: 11px;
+	}
+	.scaffold-readings span {
+		display: flex;
+		justify-content: space-between;
+	}
+	.scaffold-readings b {
+		font-variant-numeric: tabular-nums;
+	}
+	.scaffold-readings em {
+		color: #a8c2ce;
+		font-style: normal;
+	}
+	.scaffold-modules {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 3px;
+		padding: 0 6px 6px;
+	}
+	.scaffold-modules:empty {
+		display: none;
+	}
+	.scaffold-modules button {
+		width: 31px;
+		height: 31px;
+		padding: 1px;
+	}
+	.scaffold-modules .disconnected {
+		border: 1px dashed #dda65a;
+	}
+	.scaffold-modules img {
+		width: 100%;
+		height: 100%;
+		object-fit: contain;
+	}
+	.scaffold-guide {
+		margin-top: 12px;
+		color: #b8cbd5;
+	}
+	.scaffold-guide summary {
+		cursor: pointer;
+	}
+}

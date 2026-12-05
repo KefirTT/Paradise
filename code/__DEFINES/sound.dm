@@ -121,6 +121,9 @@
 #define SOUND_EFFECT_MASKFILTER 6
 #define SOUND_EFFECT_RADIO_MASKFILTER 7
 #define SOUND_EFFECT_OLD_VOCODER 8
+#define SOUND_EFFECT_MECH_PA 9
+/// A sealed cockpit has no acoustic path in this direction.
+#define MECH_SPEECH_BLOCKED -1
 
 /**
  * Calculates the volume of a sound based on distance

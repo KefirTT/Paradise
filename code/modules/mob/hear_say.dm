@@ -89,7 +89,7 @@
 			return message
 	return "[verb]: \"[message]\""
 
-/mob/proc/hear_say(list/message_pieces, verb = "говор%(ит,ят)%", italics = FALSE, mob/speaker = null, sound/speech_sound, sound_vol, sound_frequency, use_voice = TRUE, is_whisper = FALSE)
+/mob/proc/hear_say(list/message_pieces, verb = "говор%(ит,ят)%", italics = FALSE, atom/movable/speaker = null, sound/speech_sound, sound_vol, sound_frequency, use_voice = TRUE, is_whisper = FALSE, local_effect = SOUND_EFFECT_NONE, mob/voice_owner = null)
 	set waitfor = FALSE
 
 	SEND_SIGNAL(src, COMSIG_MOVABLE_HEAR, speaker, message_pieces)
@@ -97,8 +97,10 @@
 	if(!client)
 		return 0
 
+	var/mob/speaker_mob = ismob(speaker) ? speaker : null
+	var/atom/movable/language_source = voice_owner || speaker
 	if(isobserver(src) && client.prefs.toggles & PREFTOGGLE_CHAT_GHOSTEARS)
-		if(speaker && !speaker.client && !(speaker in view(src)))
+		if(speaker && !speaker_mob?.client && !voice_owner?.client && !(speaker in view(src)))
 			//Does the speaker have a client?  It's either random stuff that observers won't care about (Experiment 97B says, 'EHEHEHEHEHEHEHE')
 			//Or someone snoring.  So we make it where they won't hear it.
 			return 0
@@ -124,12 +126,12 @@
 		var/mob/living/carbon/human/H = speaker
 		speaker_name = H.GetVoice()
 
-	var/message_clean = apply_message_emphasis(combine_message(message_pieces, speaker))
+	var/message_clean = apply_message_emphasis(combine_message(message_pieces, language_source))
 	message_clean = replace_characters(message_clean, list("+"))
 	if(message_clean == "")
 		return
 
-	var/message_tts = combine_message_tts(message_pieces, speaker)
+	var/message_tts = combine_message_tts(message_pieces, language_source)
 	var/message = message_clean
 
 	if(italics)
@@ -137,8 +139,8 @@
 
 	var/track = null
 	if(isobserver(src))
-		if(speaker_name != speaker.real_name && speaker.real_name)
-			speaker_name = "[speaker.real_name] ([speaker_name])"
+		if(speaker_mob?.real_name && speaker_name != speaker_mob.real_name)
+			speaker_name = "[speaker_mob.real_name] ([speaker_name])"
 		track = "([ghost_follow_link(speaker, ghost = src)]) "
 		if(client.prefs.toggles & PREFTOGGLE_CHAT_GHOSTEARS && (speaker in view(src)))
 			message = "<b>[message]</b>"
@@ -160,7 +162,7 @@
 		else
 			to_chat(src, "[span_name(speaker.name)] что-то говор[PLUR_IT_YAT(speaker)], но вы ничего не слышите!")
 	else
-		to_chat(src, span_gamesay("[track][span_name(speaker_name)][speaker.GetAltName()] [verb_message(message_pieces, message, speaker, genderize_decode(speaker, verb))]"))
+		to_chat(src, span_gamesay("[track][span_name(speaker_name)][speaker_mob?.GetAltName()] [verb_message(message_pieces, message, speaker, genderize_decode(speaker_mob, verb))]"))
 
 		// Create map text message
 		if(client?.prefs.toggles2 & PREFTOGGLE_2_RUNECHAT) // can_hear is checked up there on L99
@@ -169,7 +171,7 @@
 		var/traits = TTS_TRAIT_RATE_FASTER
 		if(is_whisper)
 			traits |= TTS_TRAIT_PITCH_WHISPER
-		INVOKE_ASYNC(GLOBAL_PROC, /proc/tts_cast, speaker, src, message_tts, speaker.tts_seed, TRUE, SOUND_EFFECT_NONE, traits)
+		INVOKE_ASYNC(GLOBAL_PROC, /proc/tts_cast, speaker, src, message_tts, speaker.tts_seed, TRUE, local_effect, traits)
 
 		if(speech_sound && (get_dist(speaker, src) <= world.view && src.z == speaker.z))
 			var/turf/source = speaker? get_turf(speaker) : get_turf(src)

@@ -114,7 +114,7 @@
 		var/list/arms = list()
 		var/list/loaded = list()
 		for(var/obj/item/modular_mech_part/part in contents)
-			if(!part.arm_profile || part.mount_stage == MECH_PART_STAGED)
+			if(!part.arm_profile || !part.mounted)
 				continue
 			arms += part
 			if(!part.fixed_tool_type && (locate(/obj/item) in part))

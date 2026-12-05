@@ -68,16 +68,20 @@
 	add_say_logs(user, message, language = "Megaphone")
 	var/message_tts = message
 	message = replace_characters(message, list("+"))
-	audible_message(span_gamesay("[span_name("[user.GetVoice()]")] [user.GetAltName()] broadcasts, [span_reallybig("\"[message]\"")]"), hearing_distance = 14)
+	var/broadcast = span_gamesay("[span_name("[user.GetVoice()]")] [user.GetAltName()] broadcasts, [span_reallybig("\"[message]\"")]")
+	for(var/mob/listener in get_hearers_in_view(14, src))
+		if(mech_speech_effect(src, listener) != MECH_SPEECH_BLOCKED)
+			listener.show_message(broadcast, EMOTE_AUDIBLE)
 	for(var/obj/O in range(14, get_turf(src)))
-		O.hear_talk(user, message_to_multilingual(span_reallybig("[message]")))
+		if(mech_speech_effect(src, O) != MECH_SPEECH_BLOCKED)
+			O.hear_talk(user, message_to_multilingual(span_reallybig("[message]")))
 
 	for(var/mob/M in get_hearers_in_view(7, src))
+		if(mech_speech_effect(src, M) == MECH_SPEECH_BLOCKED)
+			continue
 		if((M.client?.prefs.toggles2 & PREFTOGGLE_2_RUNECHAT) && !HAS_TRAIT(M, TRAIT_DEAF) && M.stat != UNCONSCIOUS)
 			M.create_chat_message(user, message, list("yell"))
-		var/effect = SOUND_EFFECT_MEGAPHONE
-		if(isrobot(user))
-			effect = SOUND_EFFECT_MEGAPHONE_ROBOT
+		var/effect = isrobot(user) ? SOUND_EFFECT_MEGAPHONE_ROBOT : SOUND_EFFECT_MEGAPHONE
 		INVOKE_ASYNC(GLOBAL_PROC, /proc/tts_cast, user, M, message_tts, user.tts_seed, FALSE, effect)
 		//log_debug("megaphone.saymsg(): [message]")
 

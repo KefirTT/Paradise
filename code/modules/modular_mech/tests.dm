@@ -17,7 +17,8 @@
 	TEST_ASSERT_NOT(rack.fits(head, pod), "A domed chassis cannot take a head.")
 	var/obj/item/screwdriver/driver = allocate(/obj/item/screwdriver)
 	tech.put_in_active_hand(driver)
-	TEST_ASSERT_NOT(rack.work_on(left, tech), "A screwdriver cannot bolt a leg.")
+	TEST_ASSERT(rack.work_on(left, tech) && !left.mounted, "A staged leg can be opened without bolting it.")
+	TEST_ASSERT(rack.work_on(left, tech) && !left.module_bay.panel_open, "Closing the panel reverses only that action.")
 	tech.drop_item_ground(driver)
 	var/obj/item/wrench/wrench = allocate(/obj/item/wrench)
 	tech.put_in_active_hand(wrench)
@@ -42,15 +43,17 @@
 	tech.drop_item_ground(cable)
 	tech.put_in_active_hand(driver)
 	TEST_ASSERT(rack.work_on(left, tech), "The second screwdriver operation should close the panel.")
-	TEST_ASSERT_EQUAL(left.mount_stage, MECH_PART_READY, "Final assembly state must be sealed.")
+	TEST_ASSERT(left.is_connected() && !left.module_bay.panel_open, "Final assembly state must be sealed.")
 
 /datum/unit_test/room_test/modular_mech_pilot/Run()
 	var/obj/structure/modular_mech/body = allocate(/obj/structure/modular_mech)
 	var/mob/living/carbon/human/pilot = allocate(/mob/living/carbon/human)
 	var/obj/item/modular_mech_part/left = allocate(/obj/item/modular_mech_part/light_left_leg, body)
 	var/obj/item/modular_mech_part/right = allocate(/obj/item/modular_mech_part/light_right_leg, body)
-	left.mount_stage = MECH_PART_READY
-	right.mount_stage = MECH_PART_READY
+	left.mounted = TRUE
+	left.wired = TRUE
+	right.mounted = TRUE
+	right.wired = TRUE
 	var/obj/item/modular_mech_board/power = allocate(/obj/item/modular_mech_board, body)
 	var/obj/item/modular_mech_board/drive/drive = allocate(/obj/item/modular_mech_board/drive, body)
 	body.boards[power.type] = power
@@ -88,7 +91,8 @@
 	var/obj/item/crowbar/large/modular/pry_bar = allocate(/obj/item/crowbar/large/modular, get_turf(body))
 	TEST_ASSERT_NOT(pilot.put_in_active_hand(pry_bar), "A carbon cannot pick up a mech tool.")
 	var/obj/item/modular_mech_part/arm = allocate(/obj/item/modular_mech_part, body)
-	arm.mount_stage = MECH_PART_READY
+	arm.mounted = TRUE
+	arm.wired = TRUE
 	var/obj/item/modular_mech_board/manipulation/control = allocate(/obj/item/modular_mech_board/manipulation, body)
 	body.boards[control.type] = control
 	pilot.put_in_active_hand(controller)
@@ -174,7 +178,7 @@
 	shot.dir = NORTH
 	shot.set_angle(180)
 	body.bullet_act(shot, BODY_ZONE_CHEST)
-	TEST_ASSERT_EQUAL(body.module_bay.plate_integrity, plate_before - 20, "An empty open cockpit takes double frontal damage.")
+	TEST_ASSERT_EQUAL(body.module_bay.plate_integrity, plate_before, "A frontal hit through the unoccupied cockpit reaches installed hardware.")
 	body.take_damage(10000, BRUTE, BULLET, FALSE, SOUTH)
 	TEST_ASSERT_EQUAL(body.module_bay.plate_integrity, 0, "The chest plate can be breached.")
 	TEST_ASSERT_NOT(QDELETED(body), "Breaching the plate must not delete the chassis.")
@@ -200,35 +204,112 @@
 		rod.attack_self(tech)
 		TEST_ASSERT_EQUAL(rod.icon_state, "cassette_[4 - i]", "The casing should track unloading down to zero.")
 
+/datum/unit_test/room_test/proc/apply_scaffold_tool(obj/structure/mech_scaffold/rack, mob/living/carbon/human/user, zone, obj/item/tool, obj/item/module)
+	if(user.get_active_hand() != tool)
+		if(user.get_active_hand())
+			user.drop_item_ground(user.get_active_hand())
+		if(tool && !user.put_in_active_hand(tool))
+			return FALSE
+	var/obj/frame = zone == BODY_ZONE_CHEST ? rack.chassis : rack.part_at(zone)
+	var/datum/tgui/ui = new(user, rack, "MechScaffold")
+	ui.status = UI_INTERACTIVE
+	. = rack.ui_act("work", list("body" = rack.chassis?.UID(), "slot" = zone, "uid" = frame?.UID(), "module" = module?.UID()), ui)
+	qdel(ui)
+
 /datum/unit_test/room_test/modular_mech_armor_slots/Run()
 	var/obj/structure/modular_mech/heavy/ready/body = allocate(/obj/structure/modular_mech/heavy/ready)
+	var/obj/structure/mech_scaffold/rack = allocate(/obj/structure/mech_scaffold)
 	var/mob/living/carbon/human/tech = allocate(/mob/living/carbon/human)
+	TEST_ASSERT(rack.dock(body, tech), "Dock the heavy chassis.")
+	var/obj/item/modular_mech_part/head = body.installed_part(BODY_ZONE_HEAD)
 	var/obj/item/mech_small_module/armor/plate = allocate(/obj/item/mech_small_module/armor)
-	var/obj/item/screwdriver/tool = allocate(/obj/item/screwdriver)
-	tech.put_in_active_hand(plate)
-	tech.zone_selected = BODY_ZONE_HEAD
-	var/obj/item/modular_mech_part/head = body.part_at_zone(tech.zone_selected)
-	TEST_ASSERT_EQUAL(length(head.module_bay.contents), 3, "All three heavy head slots are occupied at manufacture.")
-	TEST_ASSERT_EQUAL(head.armor.getRating(BULLET), 80, "All three integral plates count.")
-	TEST_ASSERT_EQUAL(head.armor.getRating(ABSORPTION), 105, "Absorption includes each factory plate before the PR's damage clamp.")
-	TEST_ASSERT_EQUAL(body.item_interaction(tech, plate), ITEM_INTERACT_BLOCKING, "Cannot add a fourth plate.")
-	body.screwdriver_act(tech, tool)
-	TEST_ASSERT_EQUAL(length(head.module_bay.contents), 3, "A screwdriver cannot extract factory equipment.")
+	var/obj/item/screwdriver/driver = allocate(/obj/item/screwdriver)
+	var/obj/item/wirecutters/cutters = allocate(/obj/item/wirecutters)
+	var/obj/item/crowbar/bar = allocate(/obj/item/crowbar)
+	var/obj/item/stack/cable_coil/cable = allocate(/obj/item/stack/cable_coil, get_turf(rack), 5)
+	TEST_ASSERT_EQUAL(head.armor.getRating(BULLET), 80, "Three factory plates all count.")
 	var/obj/item/mech_small_module/armor/integral = locate() in head.module_bay
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, BODY_ZONE_HEAD, driver), "Open the head panel.")
+	TEST_ASSERT_NOT(apply_scaffold_tool(rack, tech, BODY_ZONE_HEAD, cutters, integral), "Factory modules cannot be unwired.")
 	qdel(integral)
-	TEST_ASSERT_EQUAL(head.armor.getRating(BULLET), 70, "Losing a plate immediately removes exactly one bonus.")
-	TEST_ASSERT_EQUAL(body.item_interaction(tech, plate), ITEM_INTERACT_BLOCKING, "Even a free slot cannot bypass the two-plate limit.")
-	tech.zone_selected = BODY_ZONE_CHEST
-	TEST_ASSERT_EQUAL(body.item_interaction(tech, plate), ITEM_INTERACT_SUCCESS, "A chest-targeted plate enters the torso's small slot.")
-	TEST_ASSERT_EQUAL(body.armor.getRating(MELEE), 60, "A removable plate adds ten to melee.")
-	body.screwdriver_act(tech, tool)
-	TEST_ASSERT_EQUAL(body.armor.getRating(MELEE), 50, "Removing the plate restores the base rating.")
-	TEST_ASSERT(tech.is_in_hands(plate), "Only the removable plate should come out.")
-	var/obj/item/modular_mech_part/spare = allocate(/obj/item/modular_mech_part/light_left_leg)
-	TEST_ASSERT_EQUAL(spare.item_interaction(tech, plate), ITEM_INTERACT_SUCCESS, "A loose limb can be fitted before assembly.")
-	TEST_ASSERT_EQUAL(spare.armor.getRating(BULLET), 40, "A light leg has 30 base ballistic armor plus ten.")
-	var/obj/item/modular_mech_part/other = allocate(/obj/item/modular_mech_part/light_right_leg)
-	TEST_ASSERT_EQUAL(other.armor.getRating(BULLET), 30, "The paired limb retains its own armor.")
+	TEST_ASSERT_NOT(apply_scaffold_tool(rack, tech, BODY_ZONE_HEAD, plate), "With two factory plates the free slot still rejects more armor.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, BODY_ZONE_CHEST, driver), "Open the torso panel.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, BODY_ZONE_CHEST, plate), "Fit the removable plate.")
+	TEST_ASSERT_EQUAL(body.armor.getRating(MELEE), 50, "An unwired plate gives no bonus.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, BODY_ZONE_CHEST, cable, plate), "Wire this plate.")
+	TEST_ASSERT_EQUAL(body.armor.getRating(MELEE), 60, "Only the connected plate adds armor.")
+	plate.update_integrity(35)
+	TEST_ASSERT_NOT(apply_scaffold_tool(rack, tech, BODY_ZONE_CHEST, cable, plate), "Extra armor cannot be repaired.")
+	TEST_ASSERT_NOT(apply_scaffold_tool(rack, tech, BODY_ZONE_CHEST, bar, plate), "The cable must be cut first.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, BODY_ZONE_CHEST, cutters, plate), "Disconnect the selected plate.")
+	TEST_ASSERT_EQUAL(body.armor.getRating(MELEE), 50, "A disconnected plate loses its bonus.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, BODY_ZONE_CHEST, bar, plate), "Pry out the unwired plate.")
+	TEST_ASSERT(plate.loc != body.module_bay, "The plate leaves the socket.")
+
+/obj/structure/mech_scaffold/test_service
+	var/mob/last_viewer
+
+/obj/structure/mech_scaffold/test_service/ui_interact(mob/user, datum/tgui/ui = null)
+	last_viewer = user
+
+/datum/unit_test/room_test/modular_mech_service/Run()
+	var/obj/structure/mech_scaffold/test_service/rack = allocate(/obj/structure/mech_scaffold/test_service)
+	var/obj/structure/modular_mech/body = allocate(/obj/structure/modular_mech)
+	var/mob/living/carbon/human/tech = allocate(/mob/living/carbon/human)
+	TEST_ASSERT(rack.dock(body, tech), "Dock the hull.")
+	var/turf/work_tile = get_step(rack, NORTH)
+	tech.forceMove(work_tile)
+	rack.attack_hand(tech)
+	TEST_ASSERT_EQUAL(rack.last_viewer, tech, "Clicking the scaffold from an adjacent tile opens the workbench.")
+	rack.last_viewer = null
+	body.attack_hand(tech)
+	TEST_ASSERT_EQUAL(rack.last_viewer, tech, "Clicking the docked hull opens the same workbench.")
+	var/obj/item/modular_mech_part/arm = allocate(/obj/item/modular_mech_part)
+	var/obj/item/wrench/wrench = allocate(/obj/item/wrench)
+	var/obj/item/screwdriver/driver = allocate(/obj/item/screwdriver)
+	var/obj/item/wirecutters/cutters = allocate(/obj/item/wirecutters)
+	var/obj/item/stack/cable_coil/cable = allocate(/obj/item/stack/cable_coil, get_turf(rack), 8)
+	var/obj/item/stack/sheet/plasteel/metal = allocate(/obj/item/stack/sheet/plasteel, get_turf(rack), 4)
+	var/zone = BODY_ZONE_L_ARM
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, arm), "An empty socket accepts the matching arm.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, wrench), "Bolt the staged arm.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, driver), "Open the plate.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, cable), "Connect the arm.")
+	TEST_ASSERT(arm.is_operational(), "The arm functions with its cover open.")
+	var/obj/item/module = locate() in arm.module_bay
+	module.update_integrity(95)
+	arm.take_damage(5, BRUTE, MELEE, FALSE)
+	TEST_ASSERT_EQUAL(module.get_integrity(), 90, "The open panel exposes the module.")
+	TEST_ASSERT_EQUAL(arm.module_bay.plate_integrity, arm.module_bay.max_plate_integrity, "An open panel takes no armor damage.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, cable, module), "Repair the selected module.")
+	TEST_ASSERT_EQUAL(module.get_integrity(), 100, "A wire repairs ten module HP.")
+	arm.update_integrity(50)
+	var/wires_before = cable.get_amount()
+	addtimer(CALLBACK(tech, TYPE_PROC_REF(/atom/movable, forceMove), get_step(work_tile, NORTH)), 0.2 SECONDS)
+	TEST_ASSERT_NOT(apply_scaffold_tool(rack, tech, zone, cable), "Walking away interrupts frame repair.")
+	TEST_ASSERT_EQUAL(cable.get_amount(), wires_before, "An interrupted repair costs no wire.")
+	TEST_ASSERT_EQUAL(arm.get_integrity(), 50, "An interrupted repair has no effect.")
+	tech.forceMove(work_tile)
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, cable), "Repair the frame.")
+	TEST_ASSERT_EQUAL(arm.get_integrity(), 60, "A wire repairs ten frame HP.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, driver), "Close the original plate.")
+	arm.module_bay.plate_integrity = 1
+	var/obj/item/weldingtool/welder = allocate(/obj/item/weldingtool)
+	welder.toggle_welder()
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, welder), "Weld a damaged plate.")
+	TEST_ASSERT_EQUAL(arm.module_bay.plate_integrity, 21, "Welding restores twenty HP.")
+	arm.module_bay.plate_integrity = 1
+	arm.take_damage(20, BRUTE, BULLET, FALSE, SOUTH, -1000)
+	TEST_ASSERT(arm.module_bay.accessible(), "Destroying the plate exposes the interior.")
+	TEST_ASSERT_NOT(apply_scaffold_tool(rack, tech, zone, driver), "A missing panel cannot close.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, metal), "Four plasteel replace the missing panel.")
+	TEST_ASSERT(arm.module_bay.panel_open && arm.module_bay.plate_integrity == arm.module_bay.max_plate_integrity, "The replacement must be fastened.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, cutters), "Cut the limb wiring independently.")
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, wrench), "Unfasten the disconnected arm.")
+	TEST_ASSERT(arm.loc == rack && !arm.mounted && !arm.wired, "Unfastening returns the arm to the scaffold.")
+	body.forceMove(work_tile)
+	TEST_ASSERT(apply_scaffold_tool(rack, tech, zone, null), "Retrieve a loose arm even after the hull was released.")
+	TEST_ASSERT_EQUAL(arm.loc, tech, "The loose arm leaves the rack.")
 
 /datum/unit_test/room_test/modular_mech_armor_impacts
 	var/projectile_hits = 0
@@ -294,6 +375,39 @@
 	pilot.forceMove(get_turf(empty))
 	empty.bullet_act(shot, BODY_ZONE_CHEST)
 	TEST_ASSERT_EQUAL(board.get_integrity(), 110, "An unoccupied closed hull redirects the hit to its fitted board.")
+	empty.set_hatch_open(TRUE)
+	shot.armour_penetration = -1000
+	shot.set_angle(180)
+	var/open_plate = empty.module_bay.plate_integrity
+	empty.bullet_act(shot, BODY_ZONE_CHEST)
+	TEST_ASSERT_EQUAL(empty.module_bay.plate_integrity, open_plate, "Weak frontal fire through the opening bypasses the plate.")
+	TEST_ASSERT_EQUAL(board.get_integrity(), 90, "The installed board absorbs the entire open-hatch shot.")
+	shot.set_angle(0)
+	empty.bullet_act(shot, BODY_ZONE_CHEST)
+	TEST_ASSERT_EQUAL(empty.module_bay.plate_integrity, open_plate - 5, "An open hatch still protects against a rear shot.")
+	TEST_ASSERT_EQUAL(board.get_integrity(), 90, "The rear plate stopped the weak round.")
+	board.update_integrity(1)
+	empty.take_damage(20, BRUTE, MELEE, FALSE, NORTH)
+	TEST_ASSERT(QDELETED(board), "A frontal direct hit destroys the exposed module.")
+	TEST_ASSERT_EQUAL(empty.module_bay.plate_integrity, open_plate - 5, "Overflow from the last module never spills onto the plate.")
+	shot.set_angle(180)
+	empty.bullet_act(shot, BODY_ZONE_CHEST)
+	TEST_ASSERT_EQUAL(empty.module_bay.plate_integrity, open_plate - 15, "Only a stripped cockpit takes the doubled hit on the far plate, subject to absorption.")
+	TEST_ASSERT_EQUAL(empty.get_integrity(), empty.max_integrity, "The pilot, the last module and a stopped shot each spare the torso frame.")
+	shot.armour_penetration = 1000
+	empty.bullet_act(shot, BODY_ZONE_CHEST)
+	TEST_ASSERT_EQUAL(empty.get_integrity(), empty.max_integrity - 40, "Penetrating the exposed far wall of a stripped hull deals double frame damage.")
+	empty.set_hatch_open(FALSE)
+	empty.take_damage(12, BRUTE, MELEE, FALSE, NORTH, 1000)
+	TEST_ASSERT_EQUAL(empty.get_integrity(), empty.max_integrity - 52, "A penetrating direct hit reaches the empty frame through an intact plate.")
+	empty.module_bay.plate_integrity = 0
+	shot.armour_penetration = -1000
+	empty.bullet_act(shot, BODY_ZONE_CHEST)
+	TEST_ASSERT_EQUAL(empty.get_integrity(), empty.max_integrity - 72, "Even weak rounds damage a bare torso once the plate is gone.")
+	var/turf/chassis_site = get_turf(empty)
+	shot.damage = empty.get_integrity()
+	empty.bullet_act(shot, BODY_ZONE_CHEST)
+	TEST_ASSERT(empty.frame_destroyed && empty.get_integrity() == 0 && empty.loc == chassis_site, "A fatal bullet permanently disables the original chassis in place.")
 	var/mob/living/carbon/human/attacker = allocate(/mob/living/carbon/human, get_step(body, SOUTH))
 	var/obj/item/wrench/tool = allocate(/obj/item/wrench, attacker)
 	tool.force = 10
@@ -303,6 +417,46 @@
 	var/old_hp = leg.get_integrity()
 	body.proceed_attack_results(tool, attacker, list())
 	TEST_ASSERT_EQUAL(leg.get_integrity(), old_hp - tool.get_final_force(attacker, leg), "Melee targeting a foot reaches that leg through the normal object attack.")
+	arm.take_damage(arm.get_integrity(), BRUTE, MELEE, FALSE)
+	TEST_ASSERT(QDELETED(arm) && !body.installed_part(BODY_ZONE_L_ARM), "An empty limb is destroyed when its frame reaches zero.")
+
+/datum/unit_test/room_test/modular_mech_frame_failure/Run()
+	var/obj/structure/modular_mech/heavy/ready/body = allocate(/obj/structure/modular_mech/heavy/ready)
+	var/turf/ground = get_turf(body)
+	var/mob/living/carbon/human/pilot = allocate(/mob/living/carbon/human)
+	TEST_ASSERT(body.board_mech(pilot), "Board the powered hull before checking catastrophic destruction.")
+	body.set_hatch_open(FALSE)
+	var/obj/item/mech_large_module/reactor/reactor = locate() in body.module_bay
+	reactor.fuel = reactor.joules_per_sheet
+	TEST_ASSERT(reactor.set_running(TRUE, body), "Start the installed reactor.")
+	var/datum/looping_sound/loop = reactor.operating_sound
+	var/list/hardware = body.torso_components()
+	var/obj/item/mech_power_rod/rod = body.rods[1]
+	hardware += rod.contents
+	var/obj/item/modular_mech_part/arm = body.installed_part(BODY_ZONE_L_ARM)
+	hardware += arm.module_bay.contents
+	var/obj/item/rail_tool = body.rails[1]
+	var/obj/item/wrench/cargo = allocate(/obj/item/wrench, body)
+	var/obj/item/screwdriver/held = allocate(/obj/item/screwdriver, arm)
+	var/obj/item/modular_mech_part/spare = allocate(/obj/item/modular_mech_part, body)
+	var/obj/item/spare_chip = locate() in spare.module_bay
+	var/original_icon_state = body.icon_state
+	body.update_integrity(0)
+	TEST_ASSERT(body.frame_destroyed && body.loc == ground && body.icon_state == original_icon_state, "The chassis stays in place with its original sprite.")
+	TEST_ASSERT(!body.neural_ready() && !body.can_drive(pilot) && !body.comms_powered() && QDELETED(loop), "Drive, electronics and reactor stop.")
+	TEST_ASSERT_EQUAL(body.ui_status(pilot, null), UI_CLOSE, "Frame failure powers off the terminal.")
+	for(var/obj/item/module as anything in hardware)
+		TEST_ASSERT(QDELETED(module), "Destruction must dispose of all fitted electronics, cells and limb modules.")
+	TEST_ASSERT(pilot.loc == body && !body.hatch_open, "Frame failure leaves the pilot in the closed cabin.")
+	TEST_ASSERT(body.installed_part(BODY_ZONE_L_ARM) == arm && !length(arm.module_bay.contents), "The mounted arm stays on the mech with its electronics destroyed.")
+	TEST_ASSERT(cargo.loc == body && rail_tool.loc == body && held.loc == arm && spare_chip.loc == spare.module_bay, "Equipment and unfitted spares remain where they were.")
+	TEST_ASSERT_EQUAL(body.repair_damage(300), 0, "A destroyed frame cannot be repaired.")
+	TEST_ASSERT_EQUAL(body.get_integrity(), 0, "The failed frame remains at zero HP.")
+	body.container_resist_act(pilot)
+	TEST_ASSERT(pilot.loc == ground && body.hatch_open, "The pilot can manually open the powerless hatch and leave.")
+	var/obj/item/modular_mech_board/replacement = allocate(/obj/item/modular_mech_board, pilot)
+	TEST_ASSERT_EQUAL(body.item_interaction(pilot, replacement, list()), ITEM_INTERACT_BLOCKING, "Replacement electronics cannot restart a failed frame.")
+	TEST_ASSERT(replacement.loc == pilot && !body.set_neural_power(TRUE), "The repair attempt keeps the board and leaves the frame offline.")
 
 /datum/unit_test/room_test/modular_mech_critical_boards/Run()
 	var/obj/structure/modular_mech/light/ready/body = allocate(/obj/structure/modular_mech/light/ready)
@@ -317,6 +471,20 @@
 	TEST_ASSERT(pilot.put_in_active_hand(controller), "Take a controller.")
 	var/obj/item/modular_mech_part/arm = controller.working_arm(pilot)
 	TEST_ASSERT(arm, "A ready chassis starts with a working neural link.")
+	var/datum/tgui/panel = new(pilot, body, "ModularMechTerminal")
+	panel.status = UI_INTERACTIVE
+	TEST_ASSERT(body.ui_act(MECH_LOAD_DRIVE, list("enabled" = FALSE), panel), "Isolate the drive at the power panel.")
+	TEST_ASSERT_NOT(body.can_drive(pilot) || body.can_rise(), "All drive controls stop while isolated.")
+	TEST_ASSERT_EQUAL(controller.working_arm(pilot), arm, "Opening the drive circuit leaves the manipulator live.")
+	body.ui_act(MECH_LOAD_DRIVE, list("enabled" = TRUE), panel)
+	body.ui_act(MECH_LOAD_ARMS, list("enabled" = FALSE), panel)
+	var/before_isolated_command = body.available_charge()
+	TEST_ASSERT_NULL(controller.working_arm(pilot), "An isolated manipulator cannot operate via its controller.")
+	TEST_ASSERT_NOT(arm.begin_hand_command(CLICK_CD_MELEE), "A disconnected arm cannot draw power.")
+	TEST_ASSERT_EQUAL(body.available_charge(), before_isolated_command, "An isolated circuit incurs no transmission charge.")
+	TEST_ASSERT(body.can_drive(pilot), "Opening the manipulator circuit leaves the drive live.")
+	body.ui_act(MECH_LOAD_ARMS, list("enabled" = TRUE), panel)
+	qdel(panel)
 	drive.update_integrity(91)
 	TEST_ASSERT_EQUAL(drive.efficiency(), 1, "70% integrity is the start of the degradation range.")
 	drive.update_integrity(52)
@@ -365,15 +533,20 @@
 	TEST_ASSERT_NOT(body.neural_powered || body.set_neural_power(TRUE), "Losing the neural board cuts its switch until replacement.")
 	var/obj/item/modular_mech_board/neural/replacement = allocate(/obj/item/modular_mech_board/neural)
 	pilot.transfer_item_to_loc(controller, body, force = TRUE)
-	pilot.put_in_active_hand(replacement)
-	TEST_ASSERT_EQUAL(body.item_interaction(pilot, replacement), ITEM_INTERACT_SUCCESS, "Install a replacement directly into the torso.")
-	TEST_ASSERT_NOT(body.neural_powered, "A replacement is switched on manually.")
-	TEST_ASSERT(body.set_neural_power(TRUE), "The replacement link restores command transmission.")
+	pilot.forceMove(get_turf(body))
+	var/obj/structure/mech_scaffold/rack = allocate(/obj/structure/mech_scaffold, get_turf(body))
+	TEST_ASSERT(rack.dock(body, pilot), "Dock to replace the destroyed link.")
+	var/obj/item/screwdriver/driver = allocate(/obj/item/screwdriver)
+	var/obj/item/stack/cable_coil/wire = allocate(/obj/item/stack/cable_coil, get_turf(rack), 4)
+	TEST_ASSERT(apply_scaffold_tool(rack, pilot, BODY_ZONE_CHEST, driver), "Open the electronics bay.")
+	TEST_ASSERT(apply_scaffold_tool(rack, pilot, BODY_ZONE_CHEST, replacement), "Seat the new link.")
+	TEST_ASSERT_NOT(body.set_neural_power(TRUE), "A seated but unwired board cannot start.")
 	var/obj/item/modular_mech_board/variant = allocate(/obj/item/modular_mech_board)
 	variant.board_slot = replacement.board_slot
-	pilot.put_in_active_hand(variant)
-	TEST_ASSERT_EQUAL(body.install_hardware(variant, pilot), ITEM_INTERACT_BLOCKING, "A different type with the same function cannot occupy a second socket.")
+	TEST_ASSERT_NOT(apply_scaffold_tool(rack, pilot, BODY_ZONE_CHEST, variant), "Even an unwired variant reserves its socket.")
 	TEST_ASSERT_EQUAL(variant.loc, pilot, "A rejected board stays in the hand.")
+	TEST_ASSERT(apply_scaffold_tool(rack, pilot, BODY_ZONE_CHEST, wire, replacement), "Connect the new link.")
+	TEST_ASSERT(body.set_neural_power(TRUE), "The replacement link restores command transmission.")
 	qdel(hands)
 	TEST_ASSERT_NULL(body.boards[/obj/item/modular_mech_board/manipulation], "Destroyed manipulator electronics vacate the socket.")
 	qdel(power)
@@ -381,6 +554,421 @@
 	body.process(2)
 	TEST_ASSERT_NOT(body.draw_power(10) || body.neural_powered, "A missing power board cuts the bus and the neural link.")
 	TEST_ASSERT_EQUAL(body.available_charge(), charge, "Unpowered systems leave the batteries untouched.")
+
+/datum/unit_test/room_test/modular_mech_intercom
+	var/list/heard = list()
+	var/list/last_source = list()
+
+/datum/unit_test/room_test/modular_mech_intercom/proc/record_speech(atom/movable/listener, atom/movable/speaker)
+	SIGNAL_HANDLER
+	last_source[listener] = speaker
+	if(listener != speaker && listener.loc != speaker)
+		heard[listener] += 1
+
+/datum/unit_test/room_test/modular_mech_intercom/Run()
+	var/obj/structure/modular_mech/ready/body = allocate(/obj/structure/modular_mech/ready)
+	var/mob/living/carbon/human/pilot = allocate(/mob/living/carbon/human)
+	var/mob/living/carbon/human/outside = allocate(/mob/living/carbon/human, get_step(body, SOUTH))
+	TEST_ASSERT(body.board_mech(pilot), "Board the mech to exercise real pilot speech.")
+	body.set_hatch_open(FALSE)
+	var/datum/tgui/ui = new(pilot, body, "ModularMechTerminal")
+	ui.status = UI_INTERACTIVE
+	RegisterSignal(outside, COMSIG_MOVABLE_HEAR, PROC_REF(record_speech))
+	RegisterSignal(pilot, COMSIG_MOVABLE_HEAR, PROC_REF(record_speech))
+	var/obj/item/radio/inside_radio = allocate(/obj/item/radio, pilot)
+	var/obj/item/taperecorder/recorder = allocate(/obj/item/taperecorder, get_turf(outside))
+	recorder.recording = TRUE
+	pilot.tts_seed = "Xenia"
+	TEST_ASSERT_EQUAL(mech_speech_effect(pilot, outside, pilot.pilot_loudspeaker()), SOUND_EFFECT_MECH_PA, "Ordinary pilot speech can use the powered horn.")
+	TEST_ASSERT_EQUAL(mech_speech_effect(outside, pilot), SOUND_EFFECT_NONE, "The microphone relays the original external voice.")
+	pilot.say("Test outgoing.")
+	sleep(1) // Object speech callbacks run at the end of the tick.
+	TEST_ASSERT_EQUAL(last_source[outside], body, "Nearby listeners hear the chassis as the speaker.")
+	TEST_ASSERT_EQUAL(last_source[pilot], body, "The pilot monitors the same chassis voice.")
+	TEST_ASSERT_EQUAL(body.tts_seed, pilot.tts_seed, "The chassis copies the pilot's current local TTS voice.")
+	var/datum/tape_piece/piece = recorder.mytape.storedinfo[length(recorder.mytape.storedinfo)]
+	TEST_ASSERT_EQUAL(piece.speaker_name, body.name, "A recorder outside attributes the line to the mech.")
+	TEST_ASSERT_EQUAL(piece.tts_seed, pilot.tts_seed, "The external recording uses the pilot's voice.")
+	recorder.recording = FALSE
+	outside.say("Test incoming.")
+	TEST_ASSERT_EQUAL(heard[outside], 1, "An external listener hears the pilot exactly once.")
+	TEST_ASSERT_EQUAL(heard[pilot], 1, "The seated pilot hears the external listener exactly once.")
+	body.ui_act("loudspeaker", list("enabled" = FALSE), ui)
+	pilot.say("Muted.")
+	pilot.whisper("Muted whisper.")
+	TEST_ASSERT_EQUAL(heard[outside], 1, "Muted pilot speech and whispers never reach external listeners.")
+	outside.whisper("Received.")
+	TEST_ASSERT_EQUAL(heard[pilot], 2, "Reception is still live.")
+	body.ui_act("loudspeaker", list("enabled" = TRUE), ui)
+	body.ui_act("cabinSpeaker", list("enabled" = FALSE), ui)
+	outside.say("Muted receiver.")
+	TEST_ASSERT_EQUAL(heard[pilot], 2, "Muting reception suppresses external speech.")
+	pilot.whisper("Private whisper.")
+	pilot.say(":w Private whisper.")
+	TEST_ASSERT_EQUAL(heard[outside], 1, "Neither way of whispering reaches the street even with the horn on.")
+	var/obj/item/radio/headset/mech_test/headset = allocate(/obj/item/radio/headset/mech_test, get_turf(body))
+	pilot.equip_to_slot_if_possible(headset, ITEM_SLOT_EAR_LEFT)
+	pilot.say(";Radio only.")
+	TEST_ASSERT_EQUAL(headset.last_sender, pilot, "Headset transmissions still use the pilot's identity.")
+	TEST_ASSERT_EQUAL(heard[outside], 1, "The pilot's radio speech never gets a local PA copy.")
+	pilot.tts_seed = "Arthas"
+	pilot.say("Sent.")
+	TEST_ASSERT_EQUAL(heard[outside], 2, "Ordinary speech still transmits with the receiver off.")
+	TEST_ASSERT_EQUAL(body.tts_seed, pilot.tts_seed, "A new utterance refreshes the copied voice.")
+	TEST_ASSERT_EQUAL(mech_speech_effect(inside_radio, pilot), SOUND_EFFECT_NONE, "A personal headset and its wearer share the cabin.")
+	var/obj/structure/modular_mech/ready/other_body = allocate(/obj/structure/modular_mech/ready, get_turf(outside))
+	other_body.set_hatch_open(FALSE)
+	var/obj/item/radio/other_radio = allocate(/obj/item/radio, other_body)
+	TEST_ASSERT_EQUAL(mech_speech_effect(pilot, other_radio, pilot.pilot_loudspeaker()), SOUND_EFFECT_MECH_PA, "Across two closed cabs the transmitting mech supplies the voice effect.")
+	other_body.cabin_speaker_enabled = FALSE
+	TEST_ASSERT_EQUAL(mech_speech_effect(pilot, other_radio, pilot.pilot_loudspeaker()), MECH_SPEECH_BLOCKED, "The receiving mech can mute another mech's PA.")
+	TEST_ASSERT_EQUAL(mech_speech_effect(other_radio, pilot), MECH_SPEECH_BLOCKED, "A radio playing in another cabin respects the pilot's receiver switch.")
+	body.ui_act("loudspeaker", list("enabled" = FALSE), ui)
+	body.set_hatch_open(TRUE)
+	TEST_ASSERT_EQUAL(mech_speech_effect(pilot, outside), SOUND_EFFECT_NONE, "An open hatch carries the natural voice.")
+	pilot.whisper("Open hatch whisper.")
+	TEST_ASSERT_EQUAL(heard[outside], 3, "An open hatch carries a nearby pilot whisper.")
+	TEST_ASSERT_EQUAL(last_source[outside], pilot, "The pilot speaks in person with an open hatch.")
+	outside.say("Open hatch.")
+	TEST_ASSERT_EQUAL(heard[pilot], 3, "An open hatch bypasses both switches.")
+	body.set_hatch_open(FALSE)
+	body.ui_act("loudspeaker", list("enabled" = TRUE), ui)
+	body.ui_act("cabinSpeaker", list("enabled" = TRUE), ui)
+	var/obj/item/mech_power_rod/rod = body.rods[1]
+	rod.output_enabled = FALSE
+	TEST_ASSERT_EQUAL(mech_speech_effect(pilot, outside, pilot.pilot_loudspeaker()), MECH_SPEECH_BLOCKED, "The PA cannot transmit without power.")
+	TEST_ASSERT_EQUAL(mech_speech_effect(outside, pilot), MECH_SPEECH_BLOCKED, "The sealed cabin cannot receive without power.")
+	qdel(ui)
+
+/obj/item/radio/headset/mech_test
+	var/atom/movable/last_sender
+
+/obj/item/radio/headset/mech_test/talk_into(atom/movable/speaker, list/message_pieces, channel, verbage)
+	last_sender = speaker
+	return TRUE
+
+/datum/unit_test/room_test/modular_mech_reactors/Run()
+	var/obj/structure/modular_mech/ready/body = allocate(/obj/structure/modular_mech/ready)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/mech_large_module/reactor/reactor = allocate(/obj/item/mech_large_module/reactor)
+	var/obj/structure/mech_scaffold/rack = allocate(/obj/structure/mech_scaffold)
+	var/obj/item/screwdriver/driver = allocate(/obj/item/screwdriver)
+	var/obj/item/stack/cable_coil/wire = allocate(/obj/item/stack/cable_coil, get_turf(rack), 10)
+	TEST_ASSERT(rack.dock(body, user), "Dock the generator host.")
+	TEST_ASSERT_NOT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, reactor), "A closed panel denies installation.")
+	TEST_ASSERT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, driver), "Open the torso panel.")
+	TEST_ASSERT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, reactor), "Install the generator as a large module.")
+	TEST_ASSERT(reactor in body.torso_components(), "Even an unwired reactor intercepts hits.")
+	TEST_ASSERT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, wire, reactor), "Connect the generator.")
+	var/obj/item/mech_large_module/reactor/uranium/second = allocate(/obj/item/mech_large_module/reactor/uranium)
+	TEST_ASSERT_NOT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, second), "The industrial hull has one large socket.")
+	body.forceMove(get_turf(rack))
+	var/obj/structure/modular_mech/heavy/heavy = allocate(/obj/structure/modular_mech/heavy)
+	TEST_ASSERT(rack.dock(heavy, user), "Dock the heavy hull.")
+	TEST_ASSERT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, driver), "Open the heavy hull.")
+	TEST_ASSERT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, second), "A second reactor fits next to the factory reactor.")
+	TEST_ASSERT_EQUAL(length(heavy.scan_reactors()), 2, "Both reactors are visible.")
+	heavy.forceMove(get_turf(rack))
+	var/obj/item/stack/sheet/mineral/uranium/uranium = allocate(/obj/item/stack/sheet/mineral/uranium)
+	TEST_ASSERT_EQUAL(body.item_interaction(user, uranium, list()), ITEM_INTERACT_BLOCKING, "Uranium cannot fuel a plasma reactor.")
+	TEST_ASSERT_EQUAL(reactor.fuel, 0, "Rejected fuel adds no energy.")
+	var/obj/item/stack/sheet/mineral/plasma/sheets = allocate(/obj/item/stack/sheet/mineral/plasma)
+	sheets.amount = 7
+	TEST_ASSERT_EQUAL(body.item_interaction(user, sheets, list()), ITEM_INTERACT_SUCCESS, "Load sheet fuel through the hatch.")
+	TEST_ASSERT_EQUAL(sheets.get_amount(), 2, "Loading leaves excess sheets intact.")
+	TEST_ASSERT_EQUAL(reactor.fuel, 5 * reactor.joules_per_sheet, "The hopper holds five whole sheets.")
+	TEST_ASSERT(body.board_mech(user), "Board to use the generator controls.")
+	var/datum/tgui/ui = new(user, body, "ModularMechTerminal")
+	ui.status = UI_INTERACTIVE
+	body.set_neural_power(FALSE)
+	var/obj/item/mech_power_rod/rod = body.rods[1]
+	rod.output_enabled = FALSE
+	TEST_ASSERT_NOT(body.available_charge(), "The disconnected cassette leaves the bus unpowered.")
+	TEST_ASSERT_NOT(body.ui_act("reactorRun", list("id" = second.UID(), "enabled" = TRUE), ui), "The panel cannot start another hull's reactor.")
+	TEST_ASSERT(body.ui_act("reactorRun", list("id" = reactor.UID(), "enabled" = TRUE), ui), "The generator can start on a dead bus.")
+	var/datum/looping_sound/loop = reactor.operating_sound
+	TEST_ASSERT(loop?.is_active() && loop.parent == body, "Running sound follows the chassis.")
+	reactor.set_running(TRUE, body)
+	TEST_ASSERT_EQUAL(reactor.operating_sound, loop, "Starting twice does not layer two motors.")
+	reactor.process(2)
+	var/cold_output = reactor.output
+	TEST_ASSERT(abs(cold_output - 120 * reactor.temperature / 600) < 0.01, "Plasma watts track the actual temperature.")
+	TEST_ASSERT_EQUAL(reactor.fuel, 5 * reactor.joules_per_sheet - 120, "Two seconds at 60 watts consume 120 nominal joules.")
+	TEST_ASSERT(body.set_neural_power(TRUE) && body.draw_power(12), "The reactor independently powers the bus.")
+	TEST_ASSERT(abs(body.available_charge() - (cold_output * 2 - 12)) < 0.01, "The bus debits the generated energy.")
+	var/obj/item/stock_parts/cell/cell = locate() in rod
+	cell.charge = 0
+	reactor.process(2)
+	TEST_ASSERT_EQUAL(cell.charge, 0, "An isolated cassette receives no surplus.")
+	var/warm_output = reactor.output
+	TEST_ASSERT(warm_output > cold_output, "A hotter reactor delivers more watts.")
+	var/total_watts = cold_output + warm_output
+	for(var/i in 1 to 10)
+		if(reactor.buffer >= 2 * reactor.peak_output)
+			break
+		reactor.process(2)
+		total_watts += reactor.output
+	rod.output_enabled = TRUE
+	reactor.process(2)
+	TEST_ASSERT(abs(cell.charge - reactor.output * 2) < 0.01, "Once the buffer is full the entire tick recharges the battery.")
+	body.last_power_interval--
+	var/list/readings = body.ui_data(user)
+	TEST_ASSERT(abs(readings["generationSamples"][30] - (total_watts + reactor.output)) < 0.01, "The energy tab includes the additional thermal output.")
+	TEST_ASSERT_NOT(body.ui_act("reactorCoolantFlow", list("id" = second.UID(), "level" = 0), ui), "The valve belongs to the selected hull.")
+	TEST_ASSERT_NOT(body.ui_act("reactorCoolantFlow", list("id" = reactor.UID(), "level" = 110), ui), "The valve rejects out-of-range settings.")
+	TEST_ASSERT(body.ui_act("reactorCoolantFlow", list("id" = reactor.UID(), "level" = 60), ui), "The pilot can partially open the valve.")
+	TEST_ASSERT_EQUAL(reactor.coolant_flow(TRUE), 60, "An intact pump delivers the requested flow.")
+	TEST_ASSERT(body.ui_act("reactorCooling", list("id" = reactor.UID(), "enabled" = FALSE), ui), "The cooling pump responds to the panel.")
+	TEST_ASSERT_EQUAL(reactor.coolant_flow(TRUE), 0, "Switching off the pump stops flow.")
+	reactor.temperature = 100
+	reactor.process(2)
+	var/no_flow_temp = reactor.temperature
+	TEST_ASSERT(body.ui_act("reactorCooling", list("id" = reactor.UID(), "enabled" = TRUE), ui), "Restart the pump at the saved valve position.")
+	reactor.temperature = 100
+	reactor.process(2)
+	TEST_ASSERT(reactor.temperature < no_flow_temp, "Delivered coolant slows heating.")
+	reactor.update_integrity(65)
+	readings = reactor.telemetry(body)
+	TEST_ASSERT_EQUAL(readings["coolantFlow"], 30, "Half health delivers half the selected flow.")
+	TEST_ASSERT_EQUAL(readings["coolantSetting"], 60, "Damage does not move the pilot's valve setting.")
+	reactor.temperature = 20
+	reactor.process(2)
+	TEST_ASSERT(abs(reactor.output - 120 * reactor.temperature / 600) < 0.01, "Damage reduces coolant delivery while output follows temperature.")
+	var/obj/item/modular_mech_board/distributor = body.boards[/obj/item/modular_mech_board]
+	distributor.forceMove(get_turf(body))
+	TEST_ASSERT_NOT(reactor.running || reactor.buffer, "Losing the power board disconnects the reactor immediately.")
+	TEST_ASSERT(QDELETED(loop) && !reactor.operating_sound, "Power loss silences the running sound.")
+	reactor.process(60)
+	readings = reactor.telemetry(body)
+	TEST_ASSERT_EQUAL(readings["coolantFlow"], 0, "The disconnected pump cannot deliver coolant.")
+	var/remaining_fuel = reactor.fuel
+	user.forceMove(get_turf(rack))
+	TEST_ASSERT(rack.dock(body, user), "Dock the cooled reactor for removal.")
+	var/obj/item/wirecutters/cutters = allocate(/obj/item/wirecutters)
+	var/obj/item/crowbar/bar = allocate(/obj/item/crowbar)
+	TEST_ASSERT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, cutters, reactor), "Disconnect the cooled reactor.")
+	TEST_ASSERT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, bar, reactor), "Remove the cooled reactor.")
+	TEST_ASSERT_EQUAL(reactor.fuel, remaining_fuel, "Removal preserves partially used fuel.")
+	body.forceMove(get_turf(rack))
+	var/obj/structure/modular_mech/light/empty = allocate(/obj/structure/modular_mech/light)
+	TEST_ASSERT(rack.dock(empty, user), "Dock the replacement hull.")
+	TEST_ASSERT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, driver), "Open the replacement hull.")
+	TEST_ASSERT(apply_scaffold_tool(rack, user, BODY_ZONE_CHEST, reactor), "Reuse the generator.")
+	empty.module_bay.plate_integrity = 0
+	empty.take_damage(20, BRUTE, MELEE, FALSE, turn(empty.dir, 180))
+	TEST_ASSERT_EQUAL(reactor.get_integrity(), 45, "A hit through broken torso armor damages the installed module.")
+	empty.take_damage(80, BRUTE, MELEE, FALSE, turn(empty.dir, 180))
+	TEST_ASSERT(QDELETED(reactor) && !length(empty.scan_reactors()), "Destruction frees the socket and removes the controls.")
+	qdel(ui)
+
+/obj/structure/mech_reactor_test_probe
+	var/blast_severity = EXPLODE_NONE
+
+/obj/structure/mech_reactor_test_probe/ex_act(severity, target)
+	blast_severity = severity
+
+/datum/unit_test/room_test/modular_mech_reactor_overheat/Run()
+	var/datum/turf_reservation/site = SSmapping.request_turf_block_reservation(15, 15)
+	TEST_ASSERT_NOTNULL(site, "Reserve an isolated space for testing the real blast.")
+	LAZYADD(allocated, site)
+	var/turf/corner = site.bottom_left_turfs[1]
+	var/turf/center = locate(corner.x + 7, corner.y + 7, corner.z)
+	for(var/reactor_path in list(/obj/item/mech_large_module/reactor, /obj/item/mech_large_module/reactor/uranium))
+		var/obj/structure/modular_mech/ready/body = allocate(/obj/structure/modular_mech/ready, center)
+		var/obj/item/mech_large_module/reactor/reactor = allocate(reactor_path, body.module_bay)
+		var/list/probes = list()
+		for(var/distance in 1 to 6)
+			probes += allocate(/obj/structure/mech_reactor_test_probe, locate(center.x + distance, center.y, center.z))
+		reactor.fuel = reactor.joules_per_sheet
+		reactor.coolant_setting = 0
+		var/is_plasma = reactor_path == /obj/item/mech_large_module/reactor
+		var/expected_peak = is_plasma ? 120 : 80
+		reactor.temperature = is_plasma ? 600 : 1000
+		TEST_ASSERT_EQUAL(reactor.thermal_output(), expected_peak, "At critical temperature each model delivers its specified maximum.")
+		reactor.temperature /= 2
+		TEST_ASSERT_EQUAL(reactor.thermal_output(), expected_peak / 2, "At half critical temperature the output is halved.")
+		reactor.temperature = 20
+		TEST_ASSERT(reactor.set_running(TRUE, body), "Start the reactor cold with the coolant valve closed.")
+		for(var/i in 1 to 75)
+			reactor.process(2)
+			if(QDELETED(reactor))
+				break
+		TEST_ASSERT(QDELETED(reactor) && !length(body.scan_reactors()), "Overheating consumes the module and frees its socket.")
+		var/heavy_radius = is_plasma ? 3 : 2
+		var/light_radius = heavy_radius + 2
+		var/obj/structure/mech_reactor_test_probe/outer = probes[light_radius]
+		var/deadline = world.time + 5 SECONDS
+		while(!outer.blast_severity && world.time < deadline)
+			sleep(1)
+		for(var/distance in 1 to length(probes))
+			var/obj/structure/mech_reactor_test_probe/probe = probes[distance]
+			var/expected = distance <= heavy_radius ? EXPLODE_HEAVY : (distance <= light_radius ? EXPLODE_LIGHT : EXPLODE_NONE)
+			TEST_ASSERT_EQUAL(probe.blast_severity, expected, "Check [reactor_path] at [distance] tiles from the chassis.")
+			qdel(probe)
+		qdel(body)
+
+/datum/unit_test/room_test/modular_mech_reactor_audio/Run()
+	var/obj/structure/modular_mech/heavy/ready/body = allocate(/obj/structure/modular_mech/heavy/ready)
+	var/obj/item/mech_large_module/reactor/reactor = locate() in body.module_bay
+	reactor.fuel = reactor.joules_per_sheet
+	TEST_ASSERT(reactor.set_running(TRUE, body), "Start a fuelled reactor.")
+	var/datum/looping_sound/loop = reactor.operating_sound
+	var/deadline = world.time + 10 SECONDS
+	while(!loop.loop_started && world.time < deadline)
+		sleep(1)
+	TEST_ASSERT(loop.loop_started && loop.sound_token_instance, "The startup clip transitions into the spatial running loop.")
+	reactor.fuel = reactor.fuel_per_second / 2
+	reactor.process(2)
+	TEST_ASSERT_NOT(reactor.running || reactor.operating_sound, "The last partial tick stops the running sound.")
+	TEST_ASSERT(QDELETED(loop), "Fuel exhaustion releases the sound token and its timer.")
+	TEST_ASSERT(abs(reactor.output * 2 - reactor.thermal_output() / 2) < 0.02, "The last half second of fuel only generates half a second of energy.")
+	reactor.fuel = reactor.joules_per_sheet
+	TEST_ASSERT(reactor.set_running(TRUE, body), "Refuelling allows another startup.")
+	loop = reactor.operating_sound
+	reactor.set_running(FALSE, body)
+	TEST_ASSERT(QDELETED(loop), "A manual stop during startup also cancels the pending loop.")
+
+/datum/unit_test/room_test/modular_mech_console/Run()
+	var/obj/structure/modular_mech/ready/body = allocate(/obj/structure/modular_mech/ready)
+	body.set_neural_power(FALSE)
+	var/list/data = body.ui_data(null)
+	TEST_ASSERT_EQUAL(data["capacity"], 40000, "The meter sums the four installed cells.")
+	TEST_ASSERT_EQUAL(data["rodSlots"], 2, "The industrial body reports both cassette sockets.")
+	TEST_ASSERT_EQUAL(length(data["cassettes"]), 1, "An empty socket is distinct from a fitted cassette.")
+	TEST_ASSERT_EQUAL(data["cassettes"][1]["capacity"], 40000, "A cassette reports its combined capacity.")
+	TEST_ASSERT_EQUAL(length(data["reactors"]), 0, "An industrial body has no reactor.")
+	var/obj/structure/modular_mech/heavy/heavy = allocate(/obj/structure/modular_mech/heavy)
+	var/obj/item/mech_factory_module/reactor/reactor = locate() in heavy.module_bay
+	reactor.update_integrity(75)
+	var/list/heavy_data = heavy.ui_data(null)
+	TEST_ASSERT_EQUAL(heavy_data["reactors"][1]["hp"], 75, "The reactor reports the installed component's health.")
+	reactor.forceMove(get_turf(heavy))
+	heavy_data = heavy.ui_data(null)
+	TEST_ASSERT_EQUAL(length(heavy_data["reactors"]), 0, "Losing the factory reactor leaves an empty panel.")
+	var/obj/item/modular_mech_part/arm = body.installed_part(BODY_ZONE_R_ARM)
+	arm.module_bay.plate_integrity = 11
+	arm.update_integrity(arm.max_integrity / 5)
+	var/list/scan = body.scan_chassis()
+	TEST_ASSERT_EQUAL(scan[BODY_ZONE_CHEST]["hp"], body.get_integrity(), "The torso reports its own frame HP.")
+	TEST_ASSERT_EQUAL(scan[BODY_ZONE_CHEST]["max"], body.max_integrity, "The maximum torso frame HP is independent of plate HP.")
+	var/list/faults = scan[BODY_ZONE_R_ARM]["faults"]
+	TEST_ASSERT_EQUAL(length(faults), 1, "Ordinary armor loss does not create a fault marker.")
+	TEST_ASSERT("node_failure" in faults, "A failed, connected actuator reports a specific fault.")
+	var/obj/item/mech_small_module/board/chip = locate() in arm.module_bay
+	chip.update_integrity(60)
+	scan = body.scan_chassis()
+	faults = scan[BODY_ZONE_R_ARM]["faults"]
+	TEST_ASSERT("electronics" in faults, "A damaged board adds an electronics fault to its own limb.")
+	TEST_ASSERT_EQUAL(scan[BODY_ZONE_R_ARM]["modules"][1]["id"], chip.UID(), "Module markers identify the installed object.")
+	TEST_ASSERT_EQUAL(scan[BODY_ZONE_R_ARM]["armor"], 11, "Armor and frame damage are reported separately.")
+	TEST_ASSERT_EQUAL(scan[BODY_ZONE_R_ARM]["hp"], arm.get_integrity(), "The schematic reports the installed arm's frame.")
+	TEST_ASSERT_NOT(scan[BODY_ZONE_R_ARM]["operational"], "The installed, damaged arm has failed.")
+	arm.mounted = TRUE
+	arm.wired = FALSE
+	scan = body.scan_chassis()
+	TEST_ASSERT_NOT(scan[BODY_ZONE_R_ARM]["connected"], "A bolted limb is present but unwired.")
+	arm.mounted = FALSE
+	arm.wired = FALSE
+	scan = body.scan_chassis()
+	TEST_ASSERT(BODY_ZONE_R_ARM in scan, "An empty socket can still be inspected.")
+	TEST_ASSERT_NULL(scan[BODY_ZONE_R_ARM], "A loose arm in the chassis is not installed.")
+	var/obj/structure/modular_mech/pod/dome = allocate(/obj/structure/modular_mech/pod)
+	TEST_ASSERT_NOT(BODY_ZONE_HEAD in dome.scan_chassis(), "The dome has no head socket.")
+	TEST_ASSERT_EQUAL(length(data["samples"]), 30, "The plot covers sixty seconds.")
+	TEST_ASSERT(body.draw_power(6), "Draw a known load through the real power bus.")
+	TEST_ASSERT_NOT(body.draw_power(100000), "Reject an unaffordable load.")
+	body.record_power_usage(generated = 10)
+	body.last_power_interval--
+	data = body.ui_data(null)
+	TEST_ASSERT_EQUAL(data["samples"][30], 3, "Only six spent units count over the two-second interval.")
+	TEST_ASSERT_EQUAL(data["charge"], 39994, "The panel shows remaining charge.")
+	TEST_ASSERT_EQUAL(data["cassettes"][1]["charge"], 39994, "The cassette reports its remaining stored charge.")
+	TEST_ASSERT_EQUAL(data["cassettes"][1]["output"], 3, "Only the cassette that supplied the draw reports it.")
+	TEST_ASSERT_EQUAL(data["generationSamples"][30], 5, "Production uses the same interval as consumption and stays independent.")
+	body.last_power_interval -= 35
+	data = body.ui_data(null)
+	TEST_ASSERT_EQUAL(max(data["samples"]), 0, "A minute without draws clears the history.")
+	TEST_ASSERT_EQUAL(max(data["generationSamples"]), 0, "Old generation leaves the chart.")
+	TEST_ASSERT_EQUAL(data["cassettes"][1]["output"], 0, "An idle cassette stops reporting an old draw.")
+	var/obj/item/modular_mech_board/supply = body.boards[/obj/item/modular_mech_board]
+	supply.update_integrity(13)
+	body.set_neural_power(TRUE)
+	body.process(2)
+	TEST_ASSERT(body.send_neural_command(1, MECH_LOAD_DRIVE) && body.send_neural_command(1, MECH_LOAD_ARMS), "Use both powered circuits.")
+	body.set_neural_power(FALSE)
+	body.last_power_interval--
+	data = body.ui_data(null)
+	TEST_ASSERT_EQUAL(data["loads"][MECH_LOAD_NEURAL]["joules"], 8, "Idle power and both transmissions include supply losses.")
+	TEST_ASSERT_EQUAL(data["loads"][MECH_LOAD_DRIVE]["watts"], 1, "Drive work is metered separately from transmission.")
+	TEST_ASSERT_EQUAL(data["loads"][MECH_LOAD_ARMS]["joules"], 2, "The manipulator receives its share of the complete command.")
+	TEST_ASSERT_EQUAL(data["samples"][30], 6, "The total is the sum of the three loads, with no double billing.")
+	body.last_power_interval--
+	data = body.ui_data(null)
+	TEST_ASSERT_EQUAL(data["loads"][MECH_LOAD_DRIVE]["watts"], 0, "An idle drive reads zero watts in the next interval.")
+	TEST_ASSERT_EQUAL(data["loads"][MECH_LOAD_DRIVE]["joules"], 2, "The previous draw remains in the minute total.")
+	TEST_ASSERT_EQUAL(data["loads"][MECH_LOAD_DRIVE]["samples"][29], 1, "Drive load stays in the interval in which it was measured.")
+	TEST_ASSERT_EQUAL(data["loads"][MECH_LOAD_DRIVE]["samples"][30], 0, "The idle interval has no drive band.")
+	for(var/i in 1 to length(data["samples"]))
+		var/total_watts = 0
+		for(var/circuit in data["loads"])
+			total_watts += data["loads"][circuit]["samples"][i]
+		TEST_ASSERT_EQUAL(total_watts, data["samples"][i], "Circuit bands sum to the consumption trace in interval [i].")
+	body.last_power_interval -= 30
+	data = body.ui_data(null)
+	TEST_ASSERT_EQUAL(data["loads"][MECH_LOAD_DRIVE]["joules"], 0, "Idle periods age out per-circuit totals.")
+	TEST_ASSERT_EQUAL(max(data["loads"][MECH_LOAD_DRIVE]["samples"]), 0, "Old drive samples roll off the graph.")
+	supply.update_integrity(supply.max_integrity)
+	var/obj/item/modular_mech_board/drive = body.boards[/obj/item/modular_mech_board/drive]
+	drive.update_integrity(65)
+	data = body.ui_data(null)
+	TEST_ASSERT_EQUAL(data["health"][2], 50, "A damaged board reports its percentage in its own socket.")
+	qdel(drive)
+	data = body.ui_data(null)
+	TEST_ASSERT_EQUAL(length(data["health"]), 4, "Empty sockets still occupy an indicator.")
+	TEST_ASSERT_NULL(data["health"][2], "An absent board is distinct from an installed board.")
+	TEST_ASSERT(data["parts"][BODY_ZONE_CHEST]["incomplete"], "The hull indicates that a critical board is missing.")
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	TEST_ASSERT_EQUAL(body.ui_status(user), UI_CLOSE, "A bystander cannot use a pilot's panel.")
+	TEST_ASSERT(body.board_mech(user), "Board the mech to access the panel.")
+	TEST_ASSERT_EQUAL(body.ui_status(user), UI_INTERACTIVE, "The console works with neural power off.")
+	var/list/switches = body.scan_switches()
+	TEST_ASSERT_EQUAL(switches[3]["id"], "magnets", "Industrial legs expose the magnetic soles on the switchboard.")
+	TEST_ASSERT_NOT(switches[3]["available"], "The switch is disabled when the drive cannot respond.")
+	var/datum/tgui/ui = new(user, body, "ModularMechTerminal")
+	ui.status = UI_INTERACTIVE
+	var/obj/item/mech_power_rod/first = body.rods[1]
+	TEST_ASSERT_NOT(body.ui_act(MECH_LOAD_DRIVE, list("enabled" = TRUE), ui), "A missing drive board cannot be reconnected through the panel.")
+	var/obj/item/mech_power_rod/backup = new(body)
+	var/obj/item/stock_parts/cell/high/backup_cell = new(backup)
+	body.rods += backup
+	TEST_ASSERT(body.ui_act("cassette", list("id" = first.UID(), "enabled" = FALSE), ui), "The pilot can isolate a cassette.")
+	TEST_ASSERT_EQUAL(body.available_charge(), backup_cell.charge, "Only the connected cassette feeds the bus.")
+	TEST_ASSERT(body.draw_power(8), "An isolated first cassette does not block a connected backup.")
+	TEST_ASSERT_EQUAL(backup_cell.charge, backup_cell.maxcharge - 8, "The connected cassette supplies the whole draw.")
+	body.last_power_interval--
+	data = body.ui_data(user)
+	TEST_ASSERT_EQUAL(data["cassettes"][1]["output"], 0, "An isolated cassette reports zero delivery.")
+	TEST_ASSERT_EQUAL(data["cassettes"][2]["output"], 4, "The backup reports its measured delivery rate.")
+	body.ui_act("cassette", list("id" = backup.UID(), "enabled" = FALSE), ui)
+	TEST_ASSERT_NOT(body.draw_power(1), "Disconnecting all sources cuts the bus.")
+	backup.forceMove(get_turf(body))
+	TEST_ASSERT_NOT(body.ui_act("cassette", list("id" = backup.UID(), "enabled" = TRUE), ui), "A stale switch cannot control an ejected cassette.")
+	body.ui_act("cassette", list("id" = first.UID(), "enabled" = TRUE), ui)
+	TEST_ASSERT_NOT(body.ui_act("neural", list("enabled" = "on"), ui), "Switch positions must be binary.")
+	body.ui_act("neural", list("enabled" = TRUE), ui)
+	body.ui_act("neural", list("enabled" = TRUE), ui)
+	TEST_ASSERT(body.neural_powered, "Retrying the same switch position leaves the link enabled.")
+	TEST_ASSERT_NOT(body.ui_act("magnets", list("enabled" = TRUE), ui), "The pilot cannot bypass an unavailable mechanism.")
+	body.hatch_moving = TRUE
+	TEST_ASSERT_NOT(body.ui_act("eject", list(), ui), "Ejection waits for the hatch mechanism.")
+	body.hatch_moving = FALSE
+	body.set_hatch_open(FALSE)
+	TEST_ASSERT(body.ui_act("eject", list(), ui), "The ejection control uses the cockpit escape path.")
+	sleep(1.5 SECONDS)
+	TEST_ASSERT(body.hatch_open && user.loc == get_turf(body), "Ejection opens the closed hatch and releases the pilot.")
+	TEST_ASSERT_EQUAL(body.ui_status(user), UI_CLOSE, "Leaving the cockpit revokes access.")
+	TEST_ASSERT_NOT(body.ui_act("neural", list("enabled" = FALSE), ui), "Stale cockpit controls cannot change the link.")
+	qdel(ui)
 
 /datum/unit_test/room_test/modular_mech_presets/Run()
 	var/list/presets = list(
@@ -515,7 +1103,8 @@
 	var/obj/structure/modular_mech/combat/ready/body = allocate(/obj/structure/modular_mech/combat/ready)
 	qdel(body.installed_part(BODY_ZONE_R_ARM))
 	var/obj/item/modular_mech_part/heavy_right_arm/heavy = allocate(/obj/item/modular_mech_part/heavy_right_arm, body)
-	heavy.mount_stage = MECH_PART_READY
+	heavy.mounted = TRUE
+	heavy.wired = TRUE
 	var/mob/living/carbon/human/pilot = allocate(/mob/living/carbon/human)
 	TEST_ASSERT(body.board_mech(pilot), "Board with one combat and one heavy arm.")
 	body.setDir(NORTH)
@@ -701,7 +1290,8 @@
 	TEST_ASSERT(radio.b_stat != was_open, "The screwdriver should open the radio held by the opposite manipulator.")
 	controller.run_drop_held_item(pilot)
 	TEST_ASSERT(pilot.is_in_inactive_hand(radio), "Dropping a tool must leave the other manipulator alone.")
-	arm.mount_stage = MECH_PART_BOLTED
+	arm.mounted = TRUE
+	arm.wired = FALSE
 	controller.mech_act(pilot, MECH_HAND_INTERACT, lamp)
 	TEST_ASSERT_EQUAL(lamp.loc, get_turf(body), "An unconnected arm cannot pick up an item.")
 
@@ -828,7 +1418,8 @@
 	var/obj/structure/modular_mech/ready/body = allocate(/obj/structure/modular_mech/ready)
 	qdel(body.installed_part(BODY_ZONE_R_ARM))
 	var/obj/item/modular_mech_part/heavy_right_arm/heavy = allocate(/obj/item/modular_mech_part/heavy_right_arm, body)
-	heavy.mount_stage = MECH_PART_READY
+	heavy.mounted = TRUE
+	heavy.wired = TRUE
 	var/mob/living/carbon/human/pilot = allocate(/mob/living/carbon/human)
 	TEST_ASSERT(body.board_mech(pilot), "Board a chassis with industrial and heavy arms.")
 	body.setDir(NORTH)
@@ -898,7 +1489,8 @@
 	TEST_ASSERT_EQUAL(pilot.grab_state, GRAB_NECK, "Combat upgrades its grip on the hull to red.")
 	var/obj/item/modular_mech_part/heavy_right_arm/heavy = allocate(/obj/item/modular_mech_part/heavy_right_arm, body)
 	qdel(body.installed_part(BODY_ZONE_R_ARM))
-	heavy.mount_stage = MECH_PART_READY
+	heavy.mounted = TRUE
+	heavy.wired = TRUE
 	power_board.forceMove(enemy)
 	enemy.boards[power_board.type] = power_board
 	enemy.set_hatch_open(FALSE)
@@ -918,7 +1510,7 @@
 	part.update_integrity(part.max_integrity * 0.39)
 	left.mech_act(pilot, MECH_HAND_INTERACT, enemy)
 	TEST_ASSERT_EQUAL(part.loc, enemy.loc, "The targeted damaged arm comes off onto the floor.")
-	TEST_ASSERT_EQUAL(part.mount_stage, MECH_PART_STAGED, "The torn part can be installed again.")
+	TEST_ASSERT(!part.mounted, "The torn part can be installed again.")
 	qdel(enemy.installed_part(BODY_ZONE_L_LEG))
 	TEST_ASSERT_NOT(enemy.fallen, "A grip supports even a chassis missing a leg.")
 	left.run_drop_held_item(pilot)
@@ -1177,7 +1769,8 @@
 	for(var/arm_type in list(/obj/item/modular_mech_part, /obj/item/modular_mech_part/heavy_left_arm, /obj/item/modular_mech_part/combat_left_arm))
 		qdel(body.installed_part(BODY_ZONE_L_ARM))
 		var/obj/item/modular_mech_part/arm = allocate(arm_type, body)
-		arm.mount_stage = MECH_PART_READY
+		arm.mounted = TRUE
+		arm.wired = TRUE
 		var/mob/living/carbon/human/driver = allocate(/mob/living/carbon/human, front)
 		TEST_ASSERT(enemy.board_mech(driver), "Seat a driver for each arm profile.")
 		operator.next_click = 0

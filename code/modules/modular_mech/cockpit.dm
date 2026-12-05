@@ -95,6 +95,7 @@
 		leaving.stop_pulling()
 	update_seat_display(leaving = TRUE)
 	pilot = null
+	SStgui.close_uis(src)
 	cursor_target = null
 	UnregisterSignal(leaving, list(COMSIG_ATOM_PRE_DIR_CHANGE, COMSIG_MOB_STATCHANGE))
 	QDEL_LIST(pilot_actions)
@@ -116,6 +117,9 @@
 			user.forceMove(get_turf(src))
 
 /obj/structure/modular_mech/attack_hand(mob/living/user, list/modifiers)
+	var/obj/structure/mech_scaffold/rack = loc
+	if(istype(rack) && rack.chassis == src)
+		return rack.attack_hand(user, modifiers)
 	if(user == pilot)
 		return
 	if(!ishuman(user) || user.incapacitated || !user.Adjacent(src))
@@ -226,7 +230,7 @@
 /obj/structure/modular_mech/proc/can_rise()
 	var/obj/item/modular_mech_part/left = installed_part(BODY_ZONE_L_LEG)
 	var/obj/item/modular_mech_part/right = installed_part(BODY_ZONE_R_LEG)
-	return left?.is_operational() && right?.is_operational() && boards[/obj/item/modular_mech_board/drive] && neural_ready()
+	return left?.is_operational() && right?.is_operational() && actuator_enabled(MECH_LOAD_DRIVE) && neural_ready()
 
 /obj/item/mech_hand_controller
 	name = "tethered mech controller"
@@ -267,7 +271,7 @@
 		forceMove(home)
 
 /obj/item/mech_hand_controller/proc/working_arm(mob/living/carbon/human/user, active_only = TRUE)
-	if(!home || !user || user.loc != home || !home.can_control(user) || loc != user || !home.boards[/obj/item/modular_mech_board/manipulation] || !home.neural_ready())
+	if(!home || !user || user.loc != home || !home.can_control(user) || loc != user || !home.actuator_enabled(MECH_LOAD_ARMS) || !home.neural_ready())
 		return
 	if(user.get_active_hand() != src && (active_only || user.get_inactive_hand() != src))
 		return

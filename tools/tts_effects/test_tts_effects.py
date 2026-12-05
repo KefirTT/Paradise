@@ -33,6 +33,7 @@ DM_EFFECT_NAMES = {
     "SOUND_EFFECT_MEGAPHONE": "megaphone",
     "SOUND_EFFECT_MEGAPHONE_ROBOT": "megaphone_robot",
     "SOUND_EFFECT_MASKFILTER": "maskfilter",
+    "SOUND_EFFECT_MECH_PA": "mech_horn",
     "SOUND_EFFECT_RADIO_MASKFILTER": "radio_maskfilter",
     "SOUND_EFFECT_OLD_VOCODER": "old_vocoder",
 }

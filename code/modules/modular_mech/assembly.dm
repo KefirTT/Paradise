@@ -13,7 +13,7 @@
 	anchored = TRUE
 	density = TRUE
 	var/obj/structure/modular_mech/chassis
-	var/static/list/slot_names = list(BODY_ZONE_HEAD = "Голова", BODY_ZONE_L_ARM = "Левая рука", BODY_ZONE_R_ARM = "Правая рука", BODY_ZONE_L_LEG = "Левая нога", BODY_ZONE_R_LEG = "Правая нога")
+	var/static/list/slot_names = list(BODY_ZONE_CHEST = "Корпус", BODY_ZONE_HEAD = "Голова", BODY_ZONE_L_ARM = "Левая рука", BODY_ZONE_R_ARM = "Правая рука", BODY_ZONE_L_LEG = "Левая нога", BODY_ZONE_R_LEG = "Правая нога")
 
 /obj/structure/mech_scaffold/get_ru_names()
 	return alist(NOMINATIVE = "обслуживающие леса", GENITIVE = "обслуживающих лесов", DATIVE = "обслуживающим лесам", ACCUSATIVE = "обслуживающие леса", INSTRUMENTAL = "обслуживающими лесами", PREPOSITIONAL = "обслуживающих лесах")
@@ -64,7 +64,7 @@
 	return chassis?.installed_part(slot)
 
 /obj/structure/mech_scaffold/proc/fits(obj/item/modular_mech_part/part, obj/structure/modular_mech/body)
-	if(!body || (part.mount_slot == BODY_ZONE_HEAD && !body.accepts_head))
+	if(!body || body.frame_destroyed || (part.mount_slot == BODY_ZONE_HEAD && !body.accepts_head))
 		return FALSE
 	if(part.is_leg())
 		var/other_slot = part.mount_slot == BODY_ZONE_L_LEG ? BODY_ZONE_R_LEG : BODY_ZONE_L_LEG
@@ -110,36 +110,9 @@
 			return ITEM_INTERACT_BLOCKING
 		update_icon(UPDATE_OVERLAYS)
 		return ITEM_INTERACT_SUCCESS
-	if(chassis && (istype(used, /obj/item/modular_mech_board) || istype(used, /obj/item/mech_power_rod)))
-		return chassis.install_hardware(used, user)
+	if(chassis && (istype(used, /obj/item/stack/sheet/mineral/plasma) || istype(used, /obj/item/stack/sheet/mineral/uranium)))
+		return chassis.fuel_reactor(used, user)
 	return ..()
-
-/obj/structure/mech_scaffold/proc/work_on(obj/item/modular_mech_part/part, mob/living/user)
-	if(!chassis || !part || part != part_at(part.mount_slot))
-		return FALSE
-	var/obj/item/tool = user.get_active_hand()
-	switch(part.mount_stage)
-		if(MECH_PART_STAGED)
-			if(tool?.tool_behaviour != TOOL_WRENCH || !fits(part, chassis) || chassis.installed_part(part.mount_slot))
-				return FALSE
-			part.forceMove(chassis)
-			part.mount_stage = MECH_PART_BOLTED
-		if(MECH_PART_BOLTED, MECH_PART_WIRED)
-			if(tool?.tool_behaviour != TOOL_SCREWDRIVER)
-				return FALSE
-			part.mount_stage++
-		if(MECH_PART_PANEL_OPEN)
-			var/obj/item/stack/cable_coil/cable = tool
-			if(!istype(cable) || !cable.use(1))
-				return FALSE
-			part.mount_stage = MECH_PART_WIRED
-		else
-			return FALSE
-	if(!QDELETED(tool))
-		tool.play_tool_sound(src)
-	chassis.update_icon(UPDATE_OVERLAYS)
-	update_icon(UPDATE_OVERLAYS)
-	return TRUE
 
 /obj/structure/mech_scaffold/ui_state(mob/user)
 	return GLOB.physical_state
@@ -157,40 +130,39 @@
 
 /obj/structure/mech_scaffold/ui_data(mob/user)
 	var/list/rows = list()
-	var/static/list/stages = list("На лесах", "Закреплено", "Панель открыта", "Подключено", "Готово")
-	var/static/list/steps = list("Гаечный ключ", "Отвёртка", "Подключить кабель", "Закрыть отвёрткой")
 	for(var/slot in slot_names)
-		var/obj/item/modular_mech_part/part = part_at(slot)
+		if(slot == BODY_ZONE_HEAD && chassis && !chassis.accepts_head)
+			continue
 		var/list/row = list("slot" = slot, "label" = slot_names[slot])
-		if(part)
-			row["part"] = part.declent_ru(NOMINATIVE)
-			row["stage"] = stages[part.mount_stage + 1]
-			row["uid"] = part.UID()
-			row["loose"] = part.loc == src
-			if(part.mount_stage < MECH_PART_READY && chassis)
-				row["next"] = steps[part.mount_stage + 1]
+		var/obj/item/modular_mech_part/part
+		var/obj/frame
+		if(slot == BODY_ZONE_CHEST)
+			frame = chassis
+		else
+			part = part_at(slot)
+			frame = part
+		if(frame)
+			var/atom/movable/mech_module_bay/bay = part ? part.module_bay : chassis.module_bay
+			var/list/modules = part ? bay.contents : chassis.torso_components()
+			row += bay.scan_components(modules)
+			row["uid"] = frame.UID()
+			row["sprite"] = part ? mech_sprite(part.icon, part.icon_state) : mech_sprite('icons/obj/mecha/modular_parts_items.dmi', "[chassis.series]_body")
+			row["name"] = frame.declent_ru(NOMINATIVE)
+			row["staged"] = part?.loc == src
+			row["mount"] = part ? (part.mounted ? (part.wired ? "Подключена" : "Закреплена") : "На лесах") : "На опорах"
 		rows += list(row)
-	var/list/hardware = list()
-	if(chassis)
-		for(var/obj/item/item in chassis)
-			if(chassis.is_installed_board(item) || (item in chassis.rods))
-				hardware += list(list("id" = item.UID(), "name" = item.declent_ru(NOMINATIVE)))
-	return list("body" = chassis?.declent_ru(NOMINATIVE), "slots" = rows, "power" = chassis?.hardware_summary(), "hardware" = hardware)
+	var/obj/item/tool = user.get_active_hand()
+	return list("body" = chassis?.UID(), "failed" = chassis?.frame_destroyed, "slots" = rows, "tool" = tool?.declent_ru(NOMINATIVE), "canService" = can_service(user))
 
 /obj/structure/mech_scaffold/ui_act(action, list/params, datum/tgui/ui, datum/ui_state/state)
 	if(..())
 		return TRUE
 	var/mob/living/user = ui.user
-	if(!ishuman(user) || !user.Adjacent(src) || user.incapacitated || !isturf(user.loc))
+	if(!can_service(user))
+		return FALSE
+	if(params["body"] != chassis?.UID())
 		return FALSE
 	switch(action)
-		if("ejectHardware")
-			var/obj/item/item = locateUID(params["id"])
-			if(!chassis || !istype(item) || item.loc != chassis || !(chassis.is_installed_board(item) || (item in chassis.rods)))
-				return FALSE
-			item.forceMove(get_turf(user))
-			user.put_in_hands(item)
-			return TRUE
 		if("load")
 			for(var/obj/structure/modular_mech/body in range(1, src))
 				if(can_dock(body, user))
@@ -205,16 +177,25 @@
 					chassis.forceMove(output)
 					return TRUE
 			balloon_alert(user, "освободите место рядом")
-		if("work", "remove")
-			var/obj/item/modular_mech_part/part = part_at(params["slot"])
-			if(!part || part.UID() != params["uid"])
+		if("work")
+			var/slot = params["slot"]
+			if(!(slot in slot_names) || (slot == BODY_ZONE_HEAD && chassis && !chassis.accepts_head))
 				return FALSE
-			if(action == "remove" && part.loc == src)
-				part.forceMove(get_turf(user))
-				user.put_in_hands(part)
-				return TRUE
-			if(action == "work")
-				if(work_on(part, user))
-					return TRUE
-				balloon_alert(user, "проверьте инструмент в активной руке")
+			var/obj/frame = slot == BODY_ZONE_CHEST ? chassis : part_at(slot)
+			if(params["uid"] != frame?.UID())
+				return FALSE
+			if(!frame)
+				var/obj/item/modular_mech_part/part = user.get_active_hand()
+				return istype(part) && part.mount_slot == slot && item_interaction(user, part) == ITEM_INTERACT_SUCCESS
+			var/obj/item/module
+			if(params["module"])
+				module = locateUID(params["module"])
+				if(!istype(module) || QDELETED(module))
+					return FALSE
+			if(!work_on(frame, user, module))
+				balloon_alert(user, "проверьте инструмент и состояние узла")
+				return FALSE
+			chassis?.update_icon(UPDATE_OVERLAYS)
+			update_icon(UPDATE_OVERLAYS)
+			return TRUE
 	return FALSE

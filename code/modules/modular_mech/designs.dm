@@ -164,3 +164,13 @@
 	id = "mm_neural"
 	build_path = /obj/item/modular_mech_board/neural
 	materials = list(MAT_METAL = 500, MAT_GLASS = 1200)
+
+/datum/design/modular_mech/plasma_reactor
+	id = "mm_plasma_reactor"
+	build_path = /obj/item/mech_large_module/reactor
+	materials = list(MAT_METAL = 8500, MAT_GLASS = 3000, MAT_PLASMA = 1000)
+
+/datum/design/modular_mech/uranium_reactor
+	id = "mm_uranium_reactor"
+	build_path = /obj/item/mech_large_module/reactor/uranium
+	materials = list(MAT_METAL = 9500, MAT_GLASS = 3500, MAT_URANIUM = 1000)

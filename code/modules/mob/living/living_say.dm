@@ -347,7 +347,8 @@ GLOBAL_LIST_EMPTY(channel_to_radio_key)
 
 		if(msg)
 			for(var/mob/living/M in hearers(5, src) - src)
-				M.show_message(msg)
+				if(mech_speech_effect(src, M) != MECH_SPEECH_BLOCKED)
+					M.show_message(msg)
 
 		if(speech_sound)
 			sound_vol *= 0.5
@@ -382,6 +383,11 @@ GLOBAL_LIST_EMPTY(channel_to_radio_key)
 				var/obj/O = I
 				hearturfs += get_turf(O)
 				listening_obj |= O
+				if(istype(O, /obj/structure/modular_mech))
+					var/obj/structure/modular_mech/body = O
+					if(body.pilot)
+						listening |= body.pilot
+						listening_obj |= body.pilot.contents
 
 		for(var/mob/M in GLOB.player_list)
 			if(!M.client)
@@ -404,34 +410,51 @@ GLOBAL_LIST_EMPTY(channel_to_radio_key)
 
 	var/list/speech_bubble_recipients = list()
 	var/speech_bubble_test = say_test(message)
+	var/obj/structure/modular_mech/loudspeaker
+	if(!message_mode && !length(used_radios) && !(first_piece.speaking?.flags & INNATE))
+		loudspeaker = pilot_loudspeaker()
 
 	for(var/mob/M in listening)
-		M.hear_say(message_pieces, verb, italics, src, speech_sound, sound_vol, sound_frequency, is_whisper = FALSE)
+		var/effect = mech_speech_effect(src, M, loudspeaker)
+		if(effect == MECH_SPEECH_BLOCKED)
+			continue
+		if(effect == SOUND_EFFECT_MECH_PA)
+			M.hear_say(message_pieces, verb, italics, loudspeaker, local_effect = effect, voice_owner = src)
+		else
+			M.hear_say(message_pieces, verb, italics, src, speech_sound, sound_vol, sound_frequency)
 		if(M.client)
 			speech_bubble_recipients.Add(M.client)
 
-	if(loc && !isturf(loc))
+	if(loudspeaker)
+		speech_bubble("[loudspeaker.bubble_icon][speech_bubble_test]", loudspeaker, speech_bubble_recipients)
+	else if(istype(loc, /obj/structure/modular_mech))
+		speech_bubble("[bubble_icon][speech_bubble_test]", src, speech_bubble_recipients)
+	else if(loc && !isturf(loc))
 		var/atom/A = loc //Non-turf, let it handle the speech bubble
 		A.speech_bubble("[A.bubble_icon][speech_bubble_test]", A, speech_bubble_recipients)
 	else //Turf, leave speech bubbles to the mob
 		speech_bubble("[bubble_icon][speech_bubble_test]", src, speech_bubble_recipients)
 
-	hear_message_obj(listening_obj, src, message_pieces, verb)
+	hear_message_obj(listening_obj, src, message_pieces, verb, loudspeaker)
 
 	return TRUE
 
-/proc/hear_message_obj(list/listening_obj, mob/M, list/message_pieces, verbage)
+/proc/hear_message_obj(list/listening_obj, mob/M, list/message_pieces, verbage, obj/structure/modular_mech/loudspeaker = null)
 	var/list/transmited_channels = list()
 	for(var/obj/O in listening_obj)
+		var/effect = mech_speech_effect(M, O, loudspeaker)
+		if(effect == MECH_SPEECH_BLOCKED)
+			continue
+		var/atom/movable/source = effect == SOUND_EFFECT_MECH_PA ? loudspeaker : M
 		spawn(0)
-			if(O) //It's possible that it could be deleted in the meantime.
+			if(O && source)
 				if(isradio(O))
 					var/obj/item/radio/radio = O
-					if(radio.get_broadcasting() && get_dist(radio, M) <= radio.canhear_range && !(radio.get_frequency() in transmited_channels))
-						if(radio.talk_into(M, message_pieces, null, verbage))
+					if(radio.get_broadcasting() && get_dist(radio, source) <= radio.canhear_range && !(radio.get_frequency() in transmited_channels))
+						if(radio.talk_into(source, message_pieces, null, verbage))
 							transmited_channels += radio.get_frequency()
 				else
-					O.hear_talk(M, message_pieces, verbage)
+					O.hear_talk(source, message_pieces, verbage)
 
 /mob/living/whisper(message)
 	message = trim_strip_html_properly(message, 512)
@@ -455,6 +478,8 @@ GLOBAL_LIST_EMPTY(channel_to_radio_key)
 
 // for weird circumstances where you're inside an atom that is also you, like pai's
 /mob/living/proc/get_whisper_loc()
+	if(istype(loc, /obj/structure/modular_mech))
+		return get_turf(src)
 	return src
 
 /mob/living/proc/whisper_say(list/message_pieces, verb = "шепч%(ет,ут)%")
@@ -511,6 +536,9 @@ GLOBAL_LIST_EMPTY(channel_to_radio_key)
 
 	var/atom/whisper_loc = get_whisper_loc()
 	var/list/listening = get_hear(message_range, whisper_loc)
+	for(var/obj/structure/modular_mech/body in listening)
+		if(body.pilot)
+			listening |= body.pilot
 	listening |= src
 
 	var/list/hearturfs = list()
@@ -550,10 +578,17 @@ GLOBAL_LIST_EMPTY(channel_to_radio_key)
 	hear_message_obj(view(message_range, whisper_loc), src, message_pieces, verb)
 
 	var/list/eavesdropping = hearers(eavesdropping_range, whisper_loc)
+	var/list/watching = hearers(watching_range, whisper_loc)
+	for(var/obj/structure/modular_mech/body in get_hear(watching_range, whisper_loc))
+		if(!body.pilot)
+			continue
+		if(get_dist(body, whisper_loc) <= eavesdropping_range)
+			eavesdropping |= body.pilot
+		else
+			watching |= body.pilot
 	eavesdropping -= src
 	eavesdropping -= listening
 
-	var/list/watching = hearers(watching_range, whisper_loc)
 	watching  -= src
 	watching  -= listening
 	watching  -= eavesdropping
@@ -563,6 +598,9 @@ GLOBAL_LIST_EMPTY(channel_to_radio_key)
 	var/speech_bubble_test = say_test(message)
 
 	for(var/mob/M in listening)
+		var/effect = mech_speech_effect(src, M)
+		if(effect == MECH_SPEECH_BLOCKED)
+			continue
 		M.hear_say(message_pieces, verb, italics, src, use_voice = FALSE, is_whisper = TRUE)
 		if(M.client)
 			speech_bubble_recipients.Add(M.client)
@@ -570,6 +608,9 @@ GLOBAL_LIST_EMPTY(channel_to_radio_key)
 	if(length(eavesdropping))
 		stars_all(message_pieces) //hopefully passing the message twice through stars() won't hurt... I guess if you already don't understand the language, when they speak it too quietly to hear normally you would be able to catch even less.
 		for(var/mob/M in eavesdropping)
+			var/effect = mech_speech_effect(src, M)
+			if(effect == MECH_SPEECH_BLOCKED)
+				continue
 			M.hear_say(message_pieces, verb, italics, src, use_voice = FALSE, is_whisper = TRUE)
 			if(M.client)
 				speech_bubble_recipients.Add(M.client)
@@ -579,7 +620,8 @@ GLOBAL_LIST_EMPTY(channel_to_radio_key)
 	if(length(watching))
 		var/rendered = span_gamesay("[span_name(name)] [not_heard]")
 		for(var/mob/M in watching)
-			M.show_message(rendered, 2)
+			if(mech_speech_effect(src, M) != MECH_SPEECH_BLOCKED)
+				M.show_message(rendered, 2)
 
 	return TRUE
 

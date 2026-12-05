@@ -414,6 +414,8 @@ SUBSYSTEM_DEF(tts)
 			voice = "[filename]_radio_maskfilter.ogg"
 		if(SOUND_EFFECT_OLD_VOCODER)
 			voice = "[filename]_old_vocoder.ogg"
+		if(SOUND_EFFECT_MECH_PA)
+			voice = "[filename]_mech_horn.ogg"
 		else
 			CRASH("Invalid sound effect chosen.")
 	if(effect != SOUND_EFFECT_NONE)
@@ -489,6 +491,7 @@ SUBSYSTEM_DEF(tts)
 		"[SOUND_EFFECT_MASKFILTER]" = "maskfilter",
 		"[SOUND_EFFECT_RADIO_MASKFILTER]" = "radio_maskfilter",
 		"[SOUND_EFFECT_OLD_VOCODER]" = "old_vocoder",
+		"[SOUND_EFFECT_MECH_PA]" = "mech_horn",
 	)
 	var/effect_name = effect_names["[effect]"]
 	if(!effect_name)

@@ -7,6 +7,10 @@
 	var/base_melee
 	var/max_plate_integrity
 	var/plate_integrity
+	var/panel_open = FALSE
+	var/servicing = FALSE
+	/// Fitted but disconnected equipment still occupies a socket and intercepts hits.
+	var/list/disconnected = list()
 	var/small_slots
 	var/factory_plates = 0
 	var/factory_board
@@ -29,15 +33,18 @@
 	var/obj/owner = loc
 	if(!istype(owner) || QDELETED(owner))
 		return
-	var/bonus = 10 * count_by_type(contents, /obj/item/mech_small_module/armor)
+	var/bonus = 10 * (count_by_type(contents, /obj/item/mech_small_module/armor) - count_by_type(disconnected, /obj/item/mech_small_module/armor))
 	owner.set_armor(owner.armor.setRating(melee_value = base_melee + bonus, bullet_value = base_bullet + bonus, absorption_value = 75 + bonus))
 
 /atom/movable/mech_module_bay/Exited(atom/movable/gone, direction)
 	. = ..()
+	disconnected -= gone
 	if(istype(gone, /obj/item/mech_small_module/armor) && !QDELETED(src))
 		refresh_armor()
 
 /atom/movable/mech_module_bay/proc/install(obj/item/mech_small_module/module, mob/living/user)
+	if(!accessible())
+		return ITEM_INTERACT_BLOCKING
 	if(module.integral || (istype(module, /obj/item/mech_small_module/board) && !istype(loc, /obj/item/modular_mech_part)))
 		loc.balloon_alert(user, "несовместимый модуль")
 		return ITEM_INTERACT_BLOCKING
@@ -49,30 +56,30 @@
 		return ITEM_INTERACT_BLOCKING
 	if(!user.transfer_item_to_loc(module, src))
 		return ITEM_INTERACT_BLOCKING
+	disconnected |= module
 	refresh_armor()
-	loc.balloon_alert(user, "модуль установлен")
+	loc.balloon_alert(user, "модуль установлен, подключите кабель")
 	return ITEM_INTERACT_SUCCESS
 
-/atom/movable/mech_module_bay/proc/remove_module(mob/living/user, obj/item/tool)
-	for(var/obj/item/mech_small_module/module in contents)
-		if(module.integral)
-			continue
-		tool.play_tool_sound(loc)
-		module.forceMove(user.drop_location())
-		user.put_in_hands(module)
-		return TRUE
-	loc.balloon_alert(user, "нет съёмных модулей")
-	return TRUE
+/atom/movable/mech_module_bay/proc/accessible()
+	return panel_open || plate_integrity <= 0
+
+/atom/movable/mech_module_bay/proc/contains_module(obj/item/module)
+	return module.loc == src
+
+/atom/movable/mech_module_bay/torso/contains_module(obj/item/module)
+	var/obj/structure/modular_mech/body = loc
+	return ..() || body.is_installed_board(module) || (module in body.rods)
 
 /atom/movable/mech_module_bay/proc/condition_text()
 	var/obj/owner = loc
-	return "Прочность бронепластины [plate_integrity]/[max_plate_integrity]. Защита от пуль [owner.armor.getRating(BULLET)], от ударов [owner.armor.getRating(MELEE)], поглощение [min(100, owner.armor.getRating(ABSORPTION))]%. Занято малых гнёзд [count_by_type(contents, /obj/item/mech_small_module)]/[small_slots]."
+	return "Бронепластина [plate_integrity]/[max_plate_integrity], каркас [owner.get_integrity()]/[owner.max_integrity]. Защита от пуль [owner.armor.getRating(BULLET)], от ударов [owner.armor.getRating(MELEE)], поглощение [min(100, owner.armor.getRating(ABSORPTION))]%. Занято малых гнёзд [count_by_type(contents, /obj/item/mech_small_module)]/[small_slots]."
 
 /// Returns damage reaching the interior. An intact plate rolls penetration once for both layers.
 /atom/movable/mech_module_bay/proc/strike(damage, damage_type, damage_flag, attack_dir, armour_penetration)
 	if(damage <= 0 || (damage_type != BRUTE && damage_type != BURN))
 		return 0
-	if(plate_integrity <= 0)
+	if(accessible())
 		return damage
 	var/obj/owner = loc
 	var/datum/armor_hit/hit = new
@@ -81,6 +88,7 @@
 	return hit.penetrated ? plate_damage : 0
 
 /atom/movable/mech_module_bay/torso
+	var/large_slots = 1
 	base_bullet = 20
 	base_melee = 40
 	max_plate_integrity = 200
@@ -92,7 +100,11 @@
 	max_plate_integrity = 250
 	small_slots = 2
 
+/atom/movable/mech_module_bay/torso/condition_text()
+	return "[..()] Занято больших гнёзд [count_by_type(contents, /obj/item/mech_large_module)]/[large_slots]."
+
 /atom/movable/mech_module_bay/torso/combat
+	large_slots = 2
 	base_bullet = 55
 	base_melee = 30
 	max_plate_integrity = 380
@@ -100,6 +112,7 @@
 	factory_plates = 1
 
 /atom/movable/mech_module_bay/torso/heavy
+	large_slots = 2
 	factory_equipment = list(/obj/item/mech_factory_module/reactor)
 	base_bullet = 55
 	base_melee = 50
@@ -107,6 +120,7 @@
 	small_slots = 4
 
 /atom/movable/mech_module_bay/torso/pod
+	large_slots = 2
 	base_bullet = 60
 	base_melee = 60
 	max_plate_integrity = 600
@@ -219,24 +233,33 @@
 /obj/item/mech_small_module/armor
 	name = "mech armor plate"
 	desc = "Плита для малого гнезда. Усиливает защиту от пуль и ударов, а также поглощение на 10 пунктов."
-	icon = 'icons/obj/mecha/mech_construct.dmi'
-	icon_state = "durand_armor"
+	icon = 'icons/obj/robot_component.dmi'
+	icon_state = "armor_plating"
 
 /obj/item/mech_small_module/armor/get_ru_names()
 	return alist(NOMINATIVE = "бронеплита меха", GENITIVE = "бронеплиты меха", DATIVE = "бронеплите меха", ACCUSATIVE = "бронеплиту меха", INSTRUMENTAL = "бронеплитой меха", PREPOSITIONAL = "бронеплите меха")
+
+/obj/item/mech_small_module/armor/repair_damage(amount)
+	return 0
 
 /obj/item/mech_small_module/board
 	name = "mech limb board"
 
 /obj/item/mech_small_module/board/servos
+	icon = 'icons/obj/module.dmi'
+	icon_state = "servo"
 	integral = TRUE
 	name = "precise servo controller"
 
 /obj/item/mech_small_module/board/repair_chip
+	icon = 'icons/obj/module.dmi'
+	icon_state = "selfrepair_off"
 	integral = TRUE
 	name = "industrial repair chip"
 
 /obj/item/mech_small_module/board/grip
+	icon = 'icons/obj/stock_parts.dmi'
+	icon_state = "subspace_amplifier"
 	integral = TRUE
 	name = "grip amplifier"
 
@@ -250,54 +273,47 @@
 	max_integrity = 130
 
 /obj/item/mech_factory_module/reactor
-	name = "integrated mech reactor"
+	parent_type = /obj/item/mech_large_module/reactor/uranium
 
 /obj/item/mech_factory_module/magnets
+	icon = 'icons/obj/stock_parts.dmi'
+	icon_state = "atmosseal"
 	name = "integrated magnetic soles"
 
 /obj/item/mech_factory_module/thrusters
+	icon = 'icons/obj/mecha/mecha_equipment.dmi'
+	icon_state = "move_plating"
 	name = "integrated mech thrusters"
 
 /obj/item/mech_factory_module/mass
+	icon = 'icons/obj/mecha/mecha_equipment.dmi'
+	icon_state = "actuator"
 	name = "increased mass module"
 
 /obj/item/mech_factory_module/control
+	icon = 'icons/obj/module.dmi'
+	icon_state = "mcontroller"
 	name = "advanced movement controller"
 
 /obj/item/mech_factory_module/mesons
+	icon = 'icons/obj/stock_parts.dmi'
+	icon_state = "adv_scan_module"
 	name = "integrated meson scanner"
 
 /obj/item/mech_factory_module/flash
+	icon = 'icons/obj/stock_parts.dmi'
+	icon_state = "hyperwave_filter"
 	name = "integrated flash protection"
 
 /obj/item/mech_factory_module/night_vision
+	icon = 'icons/obj/stock_parts.dmi'
+	icon_state = "scan_module"
 	name = "integrated night vision"
 
-/obj/item/modular_mech_part/item_interaction(mob/living/user, obj/item/used, list/modifiers)
-	if(istype(used, /obj/item/mech_small_module))
-		return module_bay.install(used, user)
-	return ..()
-
-/obj/item/modular_mech_part/screwdriver_act(mob/living/user, obj/item/tool)
-	return module_bay.remove_module(user, tool)
-
-/obj/structure/modular_mech/proc/service_bay(mob/living/user)
-	var/obj/item/modular_mech_part/part = part_at_zone(user.zone_selected)
-	if(part)
-		return part.module_bay
-	if(user.zone_selected == BODY_ZONE_CHEST || user.zone_selected == BODY_ZONE_PRECISE_GROIN)
-		return module_bay
-	balloon_alert(user, "деталь отсутствует")
-	return null
-
 /obj/structure/modular_mech/item_interaction(mob/living/user, obj/item/used, list/modifiers)
-	if(istype(used, /obj/item/modular_mech_board))
-		return install_hardware(used, user)
-	if(istype(used, /obj/item/mech_small_module))
-		var/atom/movable/mech_module_bay/bay = service_bay(user)
-		return bay ? bay.install(used, user) : ITEM_INTERACT_BLOCKING
+	if(istype(used, /obj/item/stack/sheet/mineral/plasma) || istype(used, /obj/item/stack/sheet/mineral/uranium))
+		return fuel_reactor(used, user)
+	if(istype(used, /obj/item/modular_mech_board) || istype(used, /obj/item/mech_large_module) || istype(used, /obj/item/mech_small_module) || istype(used, /obj/item/mech_power_rod))
+		balloon_alert(user, frame_destroyed ? "каркас разрушен" : "используйте монтажную схему лесов")
+		return ITEM_INTERACT_BLOCKING
 	return ..()
-
-/obj/structure/modular_mech/screwdriver_act(mob/living/user, obj/item/tool)
-	var/atom/movable/mech_module_bay/bay = service_bay(user)
-	return bay ? bay.remove_module(user, tool) : TRUE

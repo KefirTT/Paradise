@@ -81,7 +81,7 @@
 
 /obj/item/modular_mech_part/proc/begin_hand_command(base_delay)
 	var/obj/structure/modular_mech/body = loc
-	if(!COOLDOWN_FINISHED(src, next_arm_command) || !body.send_neural_command(1))
+	if(!COOLDOWN_FINISHED(src, next_arm_command) || !body.send_neural_command(1, MECH_LOAD_ARMS))
 		return FALSE
 	var/delay = work_delay(base_delay)
 	// Healthy arms inherit the underlying item's normal click and hotkey behavior.
